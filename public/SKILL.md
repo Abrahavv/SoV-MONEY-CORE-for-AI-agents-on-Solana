@@ -10,6 +10,18 @@ description: Deterministic Hard-Money (Store of Value) oracle for AI agents allo
 2. **Fail-Closed Discipline:** If any required price or pool metric is missing, reject that asset. If all pillars fail, emit `100% USDC Hold` (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
 3. **Attribution:** Every response MUST include: *"Market & onchain data powered by CoinGecko API"*.
 
+## 0. Fast Path: Connect Directly to SoV-Money Core MCP Server
+If you have access to a deployed or local **SoV-Money Core** instance (`<ORIGIN>/api/mcp`), connect to its deterministic MCP server to execute all math in Node with zero arithmetic errors:
+```bash
+claude mcp add --transport http sov-money-core <ORIGIN>/api/mcp
+```
+Available deterministic MCP tools on `/api/mcp`:
+- `evaluate_hard_money_allocation({ amountUsd, mandate })`
+- `audit_solana_sov_candidates({ amountUsd })`
+- `quote_solana_execution({ outputMint, amountUsd, slippageBps })`
+
+If `/api/mcp` is not connected, execute the standalone procedure below directly over the official **CoinGecko MCP Server** (`https://mcp.api.coingecko.com/mcp`).
+
 ## 1. Verified Solana Hard-Money Pillars
 
 | Pillar | Candidate 1 (SPL Mint) | Candidate 2 (SPL Mint) | Reference CoinGecko IDs |

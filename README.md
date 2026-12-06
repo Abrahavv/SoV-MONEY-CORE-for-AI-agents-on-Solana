@@ -7,7 +7,7 @@
 | **Track** | Long Tail: AI Agents with CoinGecko Data |
 | **Built by** | **TargetsFi** (`targetsfi`) |
 | **Coverage** | **4 Hard-Money Pillars** · **8 Verified Solana SPL Mints** (`cbBTC`, `WBTC`, `XAUt0`, `GLDx`, `USDY`, `SGOVx`, `SPYx`, `NVDAx`) |
-| **AI Runtime** | **Official CoinGecko MCP Server** (`https://mcp.api.coingecko.com/mcp`) + Portable **`skill/SKILL.md`** |
+| **AI Runtime** | **Dual MCP Architecture**: Consumes **Official CoinGecko MCP** (`https://mcp.api.coingecko.com/mcp`) + Exposes **Live `/api/mcp` Server** & **`skill/SKILL.md`** |
 | **Architecture** | **Zero-Build** (`0 npm install`, pure Node 18+ ESM + Vanilla HTML/CSS/SVG + Vercel Functions) |
 | **Solana Layer** | **Devnet Memo Proof** (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) + **Mainnet Jupiter Quotes** |
 | **Data Attribution** | **Market & onchain data powered by CoinGecko API** |
@@ -35,14 +35,18 @@ node server.mjs
 # Open http://localhost:3000
 ```
 
-### Verify Autonomous Agent Skill in Claude Code / Cursor
+### Connect Any Autonomous Agent in 1 Command (3 Channels)
 
 ```bash
-# Connect the official CoinGecko MCP Server (Streamable HTTP)
-claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp
+# Channel 1 (Recommended): Connect Claude Code / Cursor directly to OUR deterministic MCP Server
+claude mcp add --transport http sov-money-core http://localhost:3000/api/mcp
+# Exposes 3 tools: evaluate_hard_money_allocation, audit_solana_sov_candidates, quote_solana_execution
 
-# Load skill/SKILL.md and prompt your agent:
-# "Use sov-money-core to allocate $5,000 under the balanced mandate on Solana."
+# Channel 2: Direct REST JSON API for Solana Agent Kit / ElizaOS / Python / TS bots
+curl -sX POST http://localhost:3000/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'
+
+# Channel 3: Portable SKILL.md directly over Official CoinGecko MCP Server
+claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp
 ```
 
 ### Before vs. After (Generic Crypto AI Bots vs. SoV-Money Core Agents)
@@ -146,6 +150,7 @@ SoV-Money Core Agents/
 ├── skill/
 │   └── SKILL.md             # Portable Agent Skill for Claude Code / Cursor / Codex
 ├── api/
+│   ├── mcp.js               # POST/GET /api/mcp -> Streamable HTTP MCP Server (3 deterministic tools)
 │   ├── run.js               # POST/GET /api/run -> deterministic oracle JSON verdict
 │   ├── jupiter-quote.js     # GET /api/jupiter-quote -> allowlisted Jupiter Mainnet quotes
 │   └── card.svg.js          # GET /api/card.svg -> live 1200x630 SVG Verdict Card

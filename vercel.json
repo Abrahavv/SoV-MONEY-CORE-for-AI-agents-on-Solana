@@ -2,13 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/api/run", "destination": "/api/run.js" },
+    { "source": "/api/mcp", "destination": "/api/mcp.js" },
     { "source": "/api/jupiter-quote", "destination": "/api/jupiter-quote.js" },
     { "source": "/api/card.svg", "destination": "/api/card.svg.js" },
     { "source": "/skill/SKILL.md", "destination": "/SKILL.md" }
   ],
   "headers": [
     {
-      "source": "/api/run",
+      "source": "/api/(run|mcp)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store" }
       ]

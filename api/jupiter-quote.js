@@ -5,7 +5,7 @@ const JUP_ENDPOINTS = [
   'https://quote-api.jup.ag/v6/quote'
 ];
 
-async function fetchJupiterQuote(outputMint, amountAtomic, slippageBps) {
+export async function fetchJupiterQuote(outputMint, amountAtomic, slippageBps) {
   let lastError = 'Jupiter quote unavailable';
   for (const base of JUP_ENDPOINTS) {
     const qs = new URLSearchParams({

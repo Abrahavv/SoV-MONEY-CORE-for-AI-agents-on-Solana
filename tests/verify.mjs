@@ -20,7 +20,7 @@ for (const [id, m] of Object.entries(MANDATES)) {
   const sum = Object.values(m.weightsBps).reduce((a, b) => a + b, 0);
   assert.equal(sum, 10_000, `Mandate ${id} weights must sum to 10,000 bps`);
 }
-console.log('✓ [1/6] Catalog & Mandate basis-point invariants verified (4 pillars, 8 SPL mints, 10,000 bps)');
+console.log('✓ [1/7] Catalog & Mandate basis-point invariants verified (4 pillars, 8 SPL mints, 10,000 bps)');
 
 // 2. Singleflight Concurrency + Live CoinGecko MCP Evaluation
 const [v1, v2] = await Promise.all([
@@ -33,7 +33,7 @@ assert.ok(
   v1.candidateAudit.every((c) => Boolean(c.imageUrl)),
   'Every audited candidate must include a valid asset icon URL'
 );
-console.log(`✓ [2/6] Singleflight & CoinGecko live trace verified (${v1.dataSource.source}, hash=${v1.proof.hash.slice(0, 12)}...)`);
+console.log(`✓ [2/7] Singleflight & CoinGecko live trace verified (${v1.dataSource.source}, hash=${v1.proof.hash.slice(0, 12)}...)`);
 
 // 3. Cent-Exactness & Redistribution / Fail-Closed Math
 for (const testCase of [
@@ -48,7 +48,7 @@ for (const testCase of [
   assert.equal(sumBps, 10_000, `Allocation bps must equal 10,000 for ${JSON.stringify(testCase)}`);
   assert.equal(sumCents, Math.round(testCase.amountUsd * 100), `USD cents must match exact input for ${JSON.stringify(testCase)}`);
 }
-console.log('✓ [3/6] Exact 10,000 bps & cent-accurate USD redistribution verified across all mandates');
+console.log('✓ [3/7] Exact 10,000 bps & cent-accurate USD redistribution verified across all mandates');
 
 // 4. HTTP Server, Static Brand Assets, Live SVG Card & Allowlist
 const srv = spawn('node', ['server.mjs'], {
@@ -71,7 +71,7 @@ try {
     const r = await fetch(`http://localhost:${PORT}${assetPath}`);
     assert.equal(r.status, 200, `Expected 200 OK for ${assetPath}, got ${r.status}`);
   }
-  console.log('✓ [4/6] Zero-build HTTP static assets, brand logos & /skill/SKILL.md verified (200 OK)');
+  console.log('✓ [4/7] Zero-build HTTP static assets, brand logos & /skill/SKILL.md verified (200 OK)');
 
   const svgRes = await fetch(`http://localhost:${PORT}/api/card.svg?amountUsd=100000&mandate=balanced`);
   assert.equal(svgRes.status, 200);
@@ -82,7 +82,52 @@ try {
     `http://localhost:${PORT}/api/jupiter-quote?outputMint=So11111111111111111111111111111111111111112&amountUsd=100`
   );
   assert.equal(blockedRes.status, 403, 'Non-allowlisted mint must return 403 Forbidden');
-  console.log('✓ [5/6] Live 1200x630 /api/card.svg & Jupiter mint allowlist verified');
+  console.log('✓ [5/7] Live 1200x630 /api/card.svg & Jupiter mint allowlist verified');
+
+  // Test our own /api/mcp Streamable HTTP Server (initialize -> notifications/initialized -> tools/list -> tools/call)
+  const mcpInit = await fetch(`http://localhost:${PORT}/api/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'verify-suite', version: '1.0' } }
+    })
+  }).then((r) => r.json());
+  assert.equal(mcpInit.result.serverInfo.name, 'sov-money-core');
+
+  const mcpNotif = await fetch(`http://localhost:${PORT}/api/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+  });
+  assert.equal(mcpNotif.status, 202, 'MCP notification without id must return 202 Accepted');
+
+  const mcpList = await fetch(`http://localhost:${PORT}/api/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+  }).then((r) => r.json());
+  assert.equal(mcpList.result.tools.length, 3, 'Must expose 3 deterministic MCP tools');
+
+  const mcpCall = await fetch(`http://localhost:${PORT}/api/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'evaluate_hard_money_allocation', arguments: { amountUsd: 5000, mandate: 'balanced' } }
+    })
+  }).then((r) => r.json());
+  const mcpVerdict = JSON.parse(mcpCall.result.content[0].text);
+  assert.equal(mcpVerdict.amountUsd, 5000);
+  assert.ok(mcpVerdict.proof.hash.length === 64);
+
+  const malformedRes = await fetch(`http://localhost:${PORT}/%E0%A4%A`);
+  assert.equal(malformedRes.status, 400, 'Malformed URI must return 400 without crashing server');
+  console.log('✓ [6/7] Stateless /api/mcp Streamable HTTP Server (initialize, 202 notif, 3 tools, live call) & URI guard verified');
 } finally {
   srv.kill();
 }
@@ -105,6 +150,7 @@ const filesToScan = [
   'lib/mcpClient.mjs',
   'lib/sovOracle.mjs',
   'lib/card.mjs',
+  'api/mcp.js',
   'api/run.js',
   'api/jupiter-quote.js',
   'api/card.svg.js',
@@ -126,5 +172,5 @@ assert.equal(
   fs.readFileSync('public/SKILL.md', 'utf8'),
   'skill/SKILL.md and public/SKILL.md must stay in sync'
 );
-console.log('✓ [6/6] Anti-leak security scan passed (0 secrets in client or repository files)\n');
+console.log('✓ [7/7] Anti-leak security scan & SKILL.md parity passed (0 secrets in client or repository files)\n');
 console.log('ALL VERIFICATION CHECKS PASSED.');

@@ -506,9 +506,15 @@ function renderVerdict(v) {
   document.getElementById('kpiWeightedSpread').textContent = fmtBpsPct(v.summary.weightedSpreadBps, true);
   document.getElementById('kpiMaxImpact').textContent = `${fmtBpsPct(v.summary.maxImpactBps)} / 2.00%`;
 
-  document.getElementById('editorial-headline').textContent = v.editorialHeadline;
+  const citeBadges = v.mcpTrace
+    .map((t, idx) => `<a class="cite-link" href="#trace-c${idx + 1}" title="${escHtml(t.step)}: ${escHtml(t.detail)}">[c${idx + 1}]</a>`)
+    .join('');
+
+  document.getElementById('editorial-headline').innerHTML = `${escHtml(v.editorialHeadline)} ${citeBadges}`;
   document.getElementById('methodology-note').textContent =
     `SHA-256: ${v.proof.hash} · Source: ${v.dataSource.endpoint}`;
+
+  updateAgentCommands();
 
   renderSteppedCapacityChart(v);
   renderPillarStackedChart(v);
@@ -600,13 +606,13 @@ function renderVerdict(v) {
     })
     .join('');
 
-  // Live MCP Trace
+  // Live MCP Trace with [c1], [c2] citations
   document.getElementById('traceSourceMeta').textContent = v.dataSource.endpoint;
   document.getElementById('traceList').innerHTML = v.mcpTrace
     .map(
-      (t) => `
-      <div class="trace-row">
-        <span class="accent-green">${escHtml(t.step)}</span>
+      (t, idx) => `
+      <div class="trace-row" id="trace-c${idx + 1}">
+        <span><span class="cite-link" style="margin-left:0;margin-right:6px">[c${idx + 1}]</span><span class="accent-green">${escHtml(t.step)}</span></span>
         <span>${escHtml(t.detail)}</span>
         <span class="${t.status === 200 ? 'pos' : 'warn'}">HTTP ${escHtml(t.status)}</span>
         <span class="num">${escHtml(t.latencyMs)}ms</span>
@@ -1091,7 +1097,8 @@ document.querySelectorAll('[data-amount]').forEach((btn) => {
     btn.classList.add('active');
     document.getElementById('amountInput').value = btn.dataset.amount;
     state.amountUsd = Number(btn.dataset.amount);
-    runOracle();
+    updateAgentCommands();
+runOracle();
   });
 });
 
@@ -1106,7 +1113,8 @@ document.getElementById('amountInput').addEventListener('input', (e) => {
 document.getElementById('amountInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    runOracle();
+    updateAgentCommands();
+runOracle();
   }
 });
 
@@ -1115,7 +1123,8 @@ document.querySelectorAll('[data-mandate]').forEach((btn) => {
     document.querySelectorAll('[data-mandate]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.mandate = btn.dataset.mandate;
-    runOracle();
+    updateAgentCommands();
+runOracle();
   });
 });
 
@@ -1145,7 +1154,8 @@ document.getElementById('waffle-chart').addEventListener('click', (e) => {
   document.getElementById('amountInput').value = amt;
   document.querySelectorAll('[data-amount]').forEach((b) => b.classList.remove('active'));
   state.amountUsd = amt;
-  runOracle();
+  updateAgentCommands();
+runOracle();
 });
 
 document.getElementById('runOracleBtn').addEventListener('click', runOracle);
@@ -1166,8 +1176,107 @@ document.getElementById('signMemoBtn').addEventListener('click', signDevnetMemoP
 document.getElementById('airdropDevnetBtn').addEventListener('click', requestDevnetAirdrop);
 document.getElementById('fetchQuotesBtn').addEventListener('click', fetchJupiterQuotes);
 
+function updateAgentCommands() {
+  const origin = window.location.origin;
+  const amt = state.amountUsd || 5000;
+  const mnd = state.mandate || 'balanced';
+  const elMcp = document.getElementById('cmdMcpAdd');
+  const elRest = document.getElementById('cmdRestCurl');
+  const elSkill = document.getElementById('cmdSkillInstall');
+  if (elMcp) elMcp.textContent = `claude mcp add --transport http sov-money-core ${origin}/api/mcp`;
+  if (elRest) {
+    elRest.textContent = `curl -sX POST ${origin}/api/run -H "Content-Type: application/json" -d '{"amountUsd":${amt},"mandate":"${mnd}"}'`;
+  }
+  if (elSkill) {
+    elSkill.textContent = `claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp && curl -sL ${origin}/skill/SKILL.md -o SKILL.md`;
+  }
+}
+
+async function testLocalMcpServer() {
+  const btn = document.getElementById('testLocalMcpBtn');
+  const box = document.getElementById('mcpSelfTestBox');
+  btn.disabled = true;
+  btn.textContent = 'Running JSON-RPC Handshake...';
+  try {
+    const t0 = performance.now();
+    const initRes = await fetch('/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'web-self-test', version: '1.0' } }
+      })
+    });
+    const initJson = await initRes.json();
+
+    const listRes = await fetch('/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    });
+    const listJson = await listRes.json();
+
+    const callRes = await fetch('/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'evaluate_hard_money_allocation',
+          arguments: { amountUsd: state.amountUsd || 5000, mandate: state.mandate || 'balanced' }
+        }
+      })
+    });
+    const callJson = await callRes.json();
+    const verdict = JSON.parse(callJson.result.content[0].text);
+    const totalMs = Math.round(performance.now() - t0);
+
+    box.innerHTML = `
+      <div class="accent-green" style="font-weight:700">✓ /api/mcp STREAMABLE HTTP VERIFIED (${totalMs}ms)</div>
+      <div style="margin-top:4px">Server: <strong>${escHtml(initJson.result.serverInfo.name)} v${escHtml(initJson.result.serverInfo.version)}</strong> · Protocol ${escHtml(initJson.result.protocolVersion)} · ${listJson.result.tools.length} Tools Ready</div>
+      <div style="margin-top:4px">Live Call Result: <strong>${escHtml(verdict.status)}</strong> · Memo <code>${escHtml(verdict.proof.memoPayload)}</code></div>
+    `;
+    box.hidden = false;
+    showToast('Verified /api/mcp Streamable HTTP server!');
+  } catch (err) {
+    showError(`/api/mcp test error: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test Live /api/mcp Handshake ⟶';
+  }
+}
+
+document.querySelectorAll('[data-agent-tab]').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('[data-agent-tab]').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    const mode = tab.dataset.agentTab;
+    document.getElementById('agentTabMcp').hidden = mode !== 'mcp';
+    document.getElementById('agentTabRest').hidden = mode !== 'rest';
+    document.getElementById('agentTabSkill').hidden = mode !== 'skill';
+  });
+});
+
+document.getElementById('copyMcpCmdBtn')?.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(document.getElementById('cmdMcpAdd').textContent);
+  showToast('Copied MCP connect command');
+});
+document.getElementById('copyRestCmdBtn')?.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(document.getElementById('cmdRestCurl').textContent);
+  showToast('Copied REST cURL command');
+});
+document.getElementById('copySkillCmdBtn')?.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(document.getElementById('cmdSkillInstall').textContent);
+  showToast('Copied SKILL.md install command');
+});
+document.getElementById('testLocalMcpBtn')?.addEventListener('click', testLocalMcpServer);
+
 document.getElementById('btn-share-x').addEventListener('click', openMediaModal);
-document.getElementById('btn-copy-embed').addEventListener('click', copyEmbed);
+document.getElementById('btn-copy-embed')?.addEventListener('click', copyEmbed);
 document.getElementById('modal-close').addEventListener('click', () => {
   document.getElementById('card-modal').hidden = true;
 });
@@ -1201,4 +1310,5 @@ document.getElementById('modal-open-x').addEventListener('click', () => {
 document.getElementById('modal-download-png').addEventListener('click', downloadPng);
 document.getElementById('modal-copy-embed').addEventListener('click', copyEmbed);
 
+updateAgentCommands();
 runOracle();

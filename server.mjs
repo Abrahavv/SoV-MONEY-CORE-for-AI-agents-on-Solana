@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import runHandler from './api/run.js';
 import jupiterQuoteHandler from './api/jupiter-quote.js';
 import cardSvgHandler from './api/card.svg.js';
+import mcpHandler from './api/mcp.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -24,7 +25,14 @@ const MIME_TYPES = {
 };
 
 async function serveStatic(reqPath, res) {
-  const decoded = decodeURIComponent(reqPath === '/' ? '/index.html' : reqPath);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(reqPath === '/' ? '/index.html' : reqPath);
+  } catch {
+    res.statusCode = 400;
+    res.end('Bad Request');
+    return;
+  }
   const fullPath = path.resolve(PUBLIC_DIR, `.${decoded}`);
   if (!fullPath.startsWith(PUBLIC_DIR)) {
     res.statusCode = 403;
@@ -48,6 +56,10 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/run') {
     await runHandler(req, res);
+    return;
+  }
+  if (url.pathname === '/api/mcp') {
+    await mcpHandler(req, res);
     return;
   }
   if (url.pathname === '/api/jupiter-quote') {

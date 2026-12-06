@@ -66,7 +66,7 @@
         <button class="btn btn-primary" id="btn-share-x" type="button">
           <img src="/xcom.svg" alt="" class="icon-x icon-x-dark" aria-hidden="true" />Share Verdict on X
         </button>
-        <button class="btn" id="btn-copy-embed" type="button">Copy &lt;img&gt; Embed</button>
+        <a class="btn" href="#agent-connect-panel">Connect AI Agent ↓</a>
         <a class="btn" id="btn-open-svg" href="/api/card.svg" target="_blank" rel="noopener">Live SVG ↗</a>
         <a class="btn" href="/skill/SKILL.md" target="_blank" rel="noopener">Agent SKILL.md ↗</a>
       </div>
@@ -306,8 +306,64 @@
         </div>
       </section>
 
+      <!-- Connect Any AI Agent Studio (MCP / REST / Skill) -->
+      <section class="chart-panel agent-panel" id="agent-connect-panel" aria-label="Connect Any AI Agent">
+        <div class="chart-head">
+          <div>
+            <span class="eyebrow">PLUG-AND-PLAY AUTONOMOUS AGENT INTEGRATION</span>
+            <h2 class="chart-title">How Any AI Agent Connects &amp; Uses SoV-Money Core</h2>
+            <p class="section-sub">This app exposes its own live Streamable HTTP MCP Server (<code>/api/mcp</code>), a stateless JSON API (<code>/api/run</code>), and a portable <code>SKILL.md</code>.</p>
+          </div>
+          <div class="mode-toggle" role="tablist" aria-label="Agent Integration Mode">
+            <button class="mode-btn active" data-agent-tab="mcp" type="button">1. Remote MCP (/api/mcp)</button>
+            <button class="mode-btn" data-agent-tab="rest" type="button">2. Bot REST API (/api/run)</button>
+            <button class="mode-btn" data-agent-tab="skill" type="button">3. Portable SKILL.md</button>
+          </div>
+        </div>
+
+        <div class="agent-tab-body" id="agentTabMcp">
+          <div class="code-box">
+            <div class="code-label">CONNECT CLAUDE CODE / CURSOR / WINDSURF IN 1 COMMAND (ZERO MATH HALLUCINATIONS)</div>
+            <div class="code-val mono" id="cmdMcpAdd">claude mcp add --transport http sov-money-core http://localhost:3000/api/mcp</div>
+          </div>
+          <div class="agent-tools-strip mono tiny">
+            <span class="pill">Tool 1: evaluate_hard_money_allocation</span>
+            <span class="pill">Tool 2: audit_solana_sov_candidates</span>
+            <span class="pill">Tool 3: quote_solana_execution</span>
+          </div>
+          <div class="action-row-split">
+            <button class="btn btn-primary" id="copyMcpCmdBtn" type="button">Copy MCP Command</button>
+            <button class="btn" id="testLocalMcpBtn" type="button">Test Live /api/mcp Handshake ⟶</button>
+            <a class="btn" href="/api/mcp" target="_blank" rel="noopener">Inspect /api/mcp Manifest ↗</a>
+          </div>
+          <div class="tx-result" id="mcpSelfTestBox" hidden></div>
+        </div>
+
+        <div class="agent-tab-body" id="agentTabRest" hidden>
+          <div class="code-box">
+            <div class="code-label">SOLANA AGENT KIT / ELIZAOS / PYTHON OR TYPESCRIPT TREASURY BOT</div>
+            <div class="code-val mono" id="cmdRestCurl">curl -sX POST http://localhost:3000/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'</div>
+          </div>
+          <div class="action-row-split">
+            <button class="btn btn-primary" id="copyRestCmdBtn" type="button">Copy cURL Command</button>
+            <a class="btn" href="/api/run?amountUsd=5000&amp;mandate=balanced" target="_blank" rel="noopener">Open Live JSON Response ↗</a>
+          </div>
+        </div>
+
+        <div class="agent-tab-body" id="agentTabSkill" hidden>
+          <div class="code-box">
+            <div class="code-label">PORTABLE AGENT SKILL DIRECTLY OVER OFFICIAL COINGECKO MCP</div>
+            <div class="code-val mono" id="cmdSkillInstall">claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp &amp;&amp; curl -sL http://localhost:3000/skill/SKILL.md -o SKILL.md</div>
+          </div>
+          <div class="action-row-split">
+            <button class="btn btn-primary" id="copySkillCmdBtn" type="button">Copy Skill Setup</button>
+            <a class="btn" href="/skill/SKILL.md" target="_blank" rel="noopener">Read Full SKILL.md ↗</a>
+          </div>
+        </div>
+      </section>
+
       <!-- Live CoinGecko MCP Trace -->
-      <section class="chart-panel trace-panel" aria-label="CoinGecko MCP Live Trace">
+      <section class="chart-panel trace-panel" id="mcp-trace-panel" aria-label="CoinGecko MCP Live Trace">
         <div class="chart-head">
           <div>
             <span class="eyebrow">AUDITABLE PROTOCOL TELEMETRY</span>
