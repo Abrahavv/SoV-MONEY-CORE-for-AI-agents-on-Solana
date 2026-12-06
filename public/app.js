@@ -200,50 +200,83 @@ function simulateAllocationAtAmount(v, testAmountUsd) {
   const baseWeights = {};
   for (const s of baseSegs) baseWeights[s.id] = s.bps;
 
-  const capByPillar = {};
+  const capCentsByPillar = {};
   for (const s of baseSegs) {
     const eligible = v.candidateAudit
       .filter((c) => c.pillarId === s.id && c.gates.spread && c.gates.security && (c.topPoolLiquidityUsd || 0) >= 250_000)
       .sort((a, b) => b.topPoolLiquidityUsd - a.topPoolLiquidityUsd);
-    capByPillar[s.id] = eligible.length > 0 ? eligible[0].topPoolLiquidityUsd * 0.02 : 0;
+    capCentsByPillar[s.id] =
+      eligible.length > 0 ? Math.floor(Number(((eligible[0].topPoolLiquidityUsd * 0.02)).toFixed(2)) * 100) : 0;
   }
 
-  const allocUsd = { btc: 0, gold: 0, treasury: 0, equities: 0, usdc_fallback: 0 };
-  let uncapped = baseSegs.map((s) => s.id).filter((id) => capByPillar[id] > 0);
-  let remaining = testAmountUsd;
+  const totalCents = Math.round(testAmountUsd * 100);
+  const allocCents = { btc: 0, gold: 0, treasury: 0, equities: 0, usdc_fallback: 0 };
+  const capped = new Set();
+  let uncapped = baseSegs.map((s) => s.id).filter((id) => capCentsByPillar[id] > 0);
+  let remainingCents = totalCents;
 
-  for (let pass = 0; pass < 4 && remaining > 0.01 && uncapped.length > 0; pass++) {
+  for (let pass = 0; pass < 4 && remainingCents > 0 && uncapped.length > 0; pass++) {
     const wSum = uncapped.reduce((s, id) => s + (baseWeights[id] || 0), 0);
     if (wSum <= 0) break;
-    let anyCapped = false;
-    const next = [];
-    let used = 0;
-    for (let i = 0; i < uncapped.length; i++) {
-      const id = uncapped[i];
-      const share = i === uncapped.length - 1 ? remaining - used : (remaining * baseWeights[id]) / wSum;
-      const head = capByPillar[id] - allocUsd[id];
-      if (share > head) {
-        allocUsd[id] += head;
-        used += head;
-        anyCapped = true;
-      } else {
-        allocUsd[id] += share;
-        used += share;
-        next.push(id);
-      }
+
+    const desired = {};
+    const overCap = [];
+    for (const id of uncapped) {
+      const d = Math.floor((remainingCents * baseWeights[id]) / wSum);
+      desired[id] = d;
+      if (d >= capCentsByPillar[id]) overCap.push(id);
     }
-    remaining -= used;
-    uncapped = next;
-    if (!anyCapped) break;
+
+    if (overCap.length > 0) {
+      for (const id of overCap) {
+        allocCents[id] = capCentsByPillar[id];
+        remainingCents -= capCentsByPillar[id];
+        capped.add(id);
+      }
+      uncapped = uncapped.filter((id) => !capped.has(id));
+    } else {
+      let used = 0;
+      const remainders = [];
+      for (const id of uncapped) {
+        allocCents[id] = desired[id];
+        used += desired[id];
+        remainders.push({ id, frac: (remainingCents * baseWeights[id]) / wSum - desired[id] });
+      }
+      remainders.sort((a, b) => b.frac - a.frac);
+      let dust = remainingCents - used;
+      for (const { id } of remainders) {
+        if (dust <= 0) break;
+        if (capCentsByPillar[id] - allocCents[id] >= 1) {
+          allocCents[id] += 1;
+          dust -= 1;
+        }
+      }
+      remainingCents = dust;
+      break;
+    }
   }
 
-  if (remaining > 0.01) allocUsd.usdc_fallback = remaining;
+  if (remainingCents > 0) allocCents.usdc_fallback = remainingCents;
 
-  const out = {};
-  for (const k of Object.keys(allocUsd)) {
-    out[k] = testAmountUsd > 0 ? Math.round((allocUsd[k] / testAmountUsd) * 10000) : 0;
+  const keys = Object.keys(allocCents);
+  const outBps = {};
+  const outUsd = {};
+  const floors = keys.map((k) => (totalCents > 0 ? Math.floor((allocCents[k] * 10000) / totalCents) : 0));
+  const fracs = keys
+    .map((k, i) => ({ i, frac: totalCents > 0 ? (allocCents[k] * 10000) / totalCents - floors[i] : 0 }))
+    .sort((a, b) => b.frac - a.frac);
+  let rem = totalCents > 0 ? 10000 - floors.reduce((s, v) => s + v, 0) : 0;
+  for (const f of fracs) {
+    if (rem <= 0) break;
+    floors[f.i] += 1;
+    rem -= 1;
   }
-  return out;
+  keys.forEach((k, i) => {
+    outBps[k] = floors[i];
+    outUsd[k] = allocCents[k] / 100;
+  });
+  const maxCapUsd = Object.values(capCentsByPillar).reduce((s, c) => s + c, 0) / 100;
+  return { bps: outBps, usd: outUsd, maxCapUsd };
 }
 
 function renderSteppedCapacityChart(v) {
@@ -256,27 +289,29 @@ function renderSteppedCapacityChart(v) {
   const bins = Array.from({ length: binCount }, (_, i) => {
     const ratio = i / (binCount - 1);
     const amt = Math.round(10 ** (minLog + ratio * (maxLog - minLog)));
-    const w = simulateAllocationAtAmount(v, amt);
-    return { amt, w };
+    const sim = simulateAllocationAtAmount(v, amt);
+    return { amt, w: sim.bps, usd: sim.usd, maxCapUsd: sim.maxCapUsd };
   });
 
   const W = 1120;
   const H = 260;
   const padL = 24;
   const padR = 24;
-  const padT = 18;
+  const padT = 22;
   const padB = 42;
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
   const binW = chartW / binCount;
-  const isShare = state.chartMode === 'share';
+  const isRealCap = state.chartMode === 'real';
+  const maxHardCapUsd = Math.max(10_000, bins[0]?.maxCapUsd || 176_000);
+  const scaleMaxUsd = 300_000;
 
   const stackOrder = [
-    { key: 'equities', label: 'Equities (NVDAx/SPYx)', color: '#14F195' },
-    { key: 'treasury', label: 'US Treasuries (USDY)', color: '#38BDF8' },
-    { key: 'gold', label: 'Tokenized Gold (GLDx/XAUt0)', color: '#F5E727' },
-    { key: 'btc', label: 'Bitcoin (cbBTC/WBTC)', color: '#F7931A' },
-    { key: 'usdc_fallback', label: 'USDC Overflow (>2% Pool Cap)', color: '#2775CA' }
+    { key: 'equities', label: 'Equities (NVDAx/SPYx)', color: '#14F195', opacity: 1 },
+    { key: 'treasury', label: 'US Treasuries (USDY)', color: '#38BDF8', opacity: 1 },
+    { key: 'gold', label: 'Tokenized Gold (GLDx/XAUt0)', color: '#F5E727', opacity: 1 },
+    { key: 'btc', label: 'Bitcoin (cbBTC/WBTC)', color: '#F7931A', opacity: 1 },
+    { key: 'usdc_fallback', label: 'USDC Overflow (>2% Pool Cap)', color: '#2775CA', opacity: 0.52 }
   ];
 
   // Current selected amount marker index
@@ -287,8 +322,9 @@ function renderSteppedCapacityChart(v) {
   const barsSvg = bins
     .map((b, i) => {
       const x = padL + i * binW;
-      const totalBarH = isShare
-        ? chartH
+      // In 'real' mode use sqrt USD scaling so small & large pools show organic stepped plateau (like ORE)
+      const totalBarH = isRealCap
+        ? Math.max(4, Math.sqrt(b.amt / scaleMaxUsd) * chartH)
         : Math.max(4, ((Math.log10(b.amt) - minLog) / (maxLog - minLog)) * chartH);
 
       let curY = padT + chartH;
@@ -298,18 +334,29 @@ function renderSteppedCapacityChart(v) {
           if (bps <= 0) return '';
           const h = (bps / 10000) * totalBarH;
           curY -= h;
-          return `<rect x="${x.toFixed(2)}" y="${curY.toFixed(2)}" width="${(binW + 0.35).toFixed(2)}" height="${(h + 0.3).toFixed(2)}" fill="${layer.color}"/>`;
+          const opAttr = layer.opacity < 1 ? ` fill-opacity="${layer.opacity}"` : '';
+          return `<rect x="${x.toFixed(2)}" y="${curY.toFixed(2)}" width="${(binW + 0.35).toFixed(2)}" height="${(h + 0.3).toFixed(2)}" fill="${layer.color}"${opAttr}/>`;
         })
         .join('');
 
       const summary = stackOrder
         .filter((l) => b.w[l.key] > 0)
-        .map((l) => `${l.label.split(' ')[0]} ${(b.w[l.key] / 100).toFixed(0)}%`)
+        .map((l) => `${l.label.split(' ')[0]} ${(b.w[l.key] / 100).toFixed(1)}%`)
         .join(' · ');
 
       return `<g class="step-bin" data-bin-amount="${b.amt}"><title>${fmtCompactUsd(b.amt)}: ${escHtml(summary)} — Click to run oracle</title>${rects}</g>`;
     })
     .join('');
+
+  const ceilingLineSvg = isRealCap && maxHardCapUsd < scaleMaxUsd
+    ? (() => {
+        const capH = Math.sqrt(maxHardCapUsd / scaleMaxUsd) * chartH;
+        const capY = padT + chartH - capH;
+        return `
+        <line x1="${padL}" y1="${capY.toFixed(1)}" x2="${W - padR}" y2="${capY.toFixed(1)}" stroke="#14F195" stroke-width="1" stroke-dasharray="4,4" opacity="0.7"/>
+        <text x="${padL + 6}" y="${(capY - 5).toFixed(1)}" fill="#14F195" font-size="10" font-family="JetBrains Mono,monospace">2% Hard-Money Ceiling (${fmtCompactUsd(maxHardCapUsd)})</text>`;
+      })()
+    : '';
 
   const fmtTick = (t) => (t >= 1000 ? `$${t / 1000}K` : `$${t}`);
   const ticks = [100, 500, 1000, 5000, 25000, 100000, 300000];
@@ -342,6 +389,7 @@ function renderSteppedCapacityChart(v) {
   host.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Stepped Hard-Money Capacity and Safety Gate Chart">
       ${barsSvg}
+      ${ceilingLineSvg}
       <line x1="${padL}" y1="${padT + chartH}" x2="${W - padR}" y2="${padT + chartH}" stroke="#2c323e" stroke-width="1"/>
       ${ticksSvg}
       <line x1="${markerX.toFixed(1)}" y1="${padT}" x2="${markerX.toFixed(1)}" y2="${padT + chartH}" stroke="#ffffff" stroke-width="1.3" stroke-dasharray="3,3" opacity="0.85"/>

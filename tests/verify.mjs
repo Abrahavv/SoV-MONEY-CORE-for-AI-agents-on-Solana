@@ -47,6 +47,19 @@ for (const testCase of [
   const sumCents = Math.round(res.allocations.reduce((s, a) => s + a.allocationUsd, 0) * 100);
   assert.equal(sumBps, 10_000, `Allocation bps must equal 10,000 for ${JSON.stringify(testCase)}`);
   assert.equal(sumCents, Math.round(testCase.amountUsd * 100), `USD cents must match exact input for ${JSON.stringify(testCase)}`);
+
+  // Verify Water-Filling preserves exact mandate ratios across uncapped pillars
+  const uncappedLegs = res.allocations.filter((a) => a.pillarId !== 'usdc_fallback' && !a.capped);
+  if (uncappedLegs.length >= 2) {
+    const first = uncappedLegs[0];
+    for (const other of uncappedLegs.slice(1)) {
+      const expectedUsd = (first.allocationUsd * other.baseWeightBps) / first.baseWeightBps;
+      assert.ok(
+        Math.abs(other.allocationUsd - expectedUsd) <= 0.03,
+        `Uncapped proportionality violated between ${first.symbol} ($${first.allocationUsd}) and ${other.symbol} ($${other.allocationUsd}, expected ~$${expectedUsd.toFixed(2)})`
+      );
+    }
+  }
 }
 console.log('✓ [3/7] Exact 10,000 bps & cent-accurate USD redistribution verified across all mandates');
 
