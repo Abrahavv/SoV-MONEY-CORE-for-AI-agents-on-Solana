@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoV-Money Core Agents · Hard-Money Oracle by TargetsFi</title>
+  <meta name="description" content="Deterministic Hard-Money Oracle for AI agents protecting Solana treasuries across Bitcoin, Tokenized Gold, US Treasuries, and Blue-Chip Equities via CoinGecko MCP." />
+  <meta property="og:title" content="SoV-Money Core Agents · Hard-Money Oracle" />
+  <meta property="og:description" content="3-Gate Fail-Closed Treasury Preservation on Solana powered by the official CoinGecko MCP Server." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="/api/card.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="/api/card.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Utility Bar -->
+    <nav class="utility-bar" aria-label="Status bar">
+      <div class="utility-left">
+        <img src="/TargesFi%20Logo.png" alt="TargetsFi" class="logo-targes-sm" />
+        <span class="utility-brand">TARGETSFI RESEARCH</span>
+        <span class="status-pill" id="mcpStatusPill">
+          <span class="status-dot" id="mcpStatusDot" aria-hidden="true"></span>
+          <span id="mcpStatusText">COINGECKO MCP LIVE</span>
+        </span>
+      </div>
+      <div class="utility-right">
+        <span class="pill">8 SPL MINTS · 4 PILLARS</span>
+        <span id="updated-at" class="mono muted tiny">SYNCING MCP...</span>
+        <button class="btn btn-xs btn-primary" id="connectWalletBtn" type="button">Connect Wallet</button>
+        <div class="wallet-connected" id="walletConnectedBox" hidden>
+          <button class="btn btn-xs wallet-addr-btn" id="walletAddrBtn" type="button" title="Click to copy address">
+            <img id="walletActiveIcon" class="wallet-mini-icon" alt="" hidden />
+            <span id="walletAddrText" class="mono">--</span>
+          </button>
+          <button class="btn btn-xs btn-danger-ghost" id="disconnectWalletBtn" type="button">Disconnect</button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Institutional Masthead (Portada) -->
+    <header class="masthead">
+      <div class="masthead-left">
+        <div class="masthead-kicker">
+          <span class="eyebrow-inline">DETERMINISTIC HARD-MONEY ORACLE FOR AI AGENTS</span>
+          <span class="by-badge">by TargetsFi</span>
+        </div>
+        <h1 class="masthead-title">SoV-Money Core Agents</h1>
+        <p class="masthead-sub">
+          Protecting autonomous Solana treasuries across Bitcoin, Tokenized Gold, US Treasuries &amp; Blue-Chip Equities through 3 fail-closed safety gates powered live by the official CoinGecko MCP Server.
+        </p>
+        <div class="partner-strip">
+          <span class="partner-caption">POWERED BY</span>
+          <div class="partner-logos">
+            <img src="/Solana.svg" alt="Solana" class="logo-solana" />
+            <span class="brand-sep" aria-hidden="true">×</span>
+            <img src="/coingeko.svg" alt="CoinGecko" class="logo-cg" />
+          </div>
+        </div>
+      </div>
+      <div class="masthead-actions">
+        <button class="btn btn-primary" id="btn-share-x" type="button">
+          <img src="/xcom.svg" alt="" class="icon-x icon-x-dark" aria-hidden="true" />Share Verdict on X
+        </button>
+        <button class="btn" id="btn-copy-embed" type="button">Copy &lt;img&gt; Embed</button>
+        <a class="btn" id="btn-open-svg" href="/api/card.svg" target="_blank" rel="noopener">Live SVG ↗</a>
+        <a class="btn" href="/skill/SKILL.md" target="_blank" rel="noopener">Agent SKILL.md ↗</a>
+      </div>
+    </header>
+
+    <!-- Interactive Treasury Controls -->
+    <section class="controls-bar" aria-label="Oracle Controls">
+      <div class="control-group">
+        <label class="eyebrow" for="amountInput">TREASURY CAPITAL (USD)</label>
+        <div class="pill-row">
+          <button class="mode-btn" data-amount="100" type="button">$100</button>
+          <button class="mode-btn active" data-amount="5000" type="button">$5,000</button>
+          <button class="mode-btn" data-amount="100000" type="button">$100,000</button>
+          <div class="input-wrap">
+            <span class="input-prefix">$</span>
+            <input id="amountInput" type="number" min="10" max="10000000" step="10" value="5000" />
+          </div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span class="eyebrow">TREASURY MANDATE</span>
+        <div class="mode-toggle" id="mandateGroup" role="tablist">
+          <button class="mode-btn" data-mandate="preservation" type="button">Pure Preservation</button>
+          <button class="mode-btn active" data-mandate="balanced" type="button">Balanced SoV</button>
+          <button class="mode-btn" data-mandate="hard_money" type="button">Hard-Money BTC/Gold</button>
+        </div>
+      </div>
+
+      <div class="control-actions">
+        <button class="btn btn-primary" id="runOracleBtn" type="button">Run Oracle ⟶</button>
+      </div>
+    </section>
+
+    <div class="error-banner" id="errorBanner" hidden></div>
+
+    <main id="app-main" class="is-loading">
+      <!-- Hero Panel -->
+      <section class="hero" aria-label="Global Oracle Verdict">
+        <div class="hero-top">
+          <div class="hero-metric">
+            <div class="hero-eyebrow-row">
+              <span class="eyebrow">PROTECTED SOLANA TREASURY CAPITAL</span>
+              <span class="verdict-badge mono" id="verdictBadge">EVALUATING...</span>
+            </div>
+            <div class="index-value mono" id="heroAmount">$5,000</div>
+            <p class="sub-caption mono" id="heroSubCaption">Mandate: Balanced SoV · SHA-256 Grounded</p>
+          </div>
+
+          <div class="hero-kpis">
+            <div class="kpi-card">
+              <span class="eyebrow">SOLANA POOL DEPTH (8 MINTS)</span>
+              <span class="kpi-val mono accent-green" id="kpiPoolDepth">--</span>
+            </div>
+            <div class="kpi-card">
+              <span class="eyebrow">WEIGHTED DEX VS SPOT SPREAD</span>
+              <span class="kpi-val mono accent-blue" id="kpiWeightedSpread">--</span>
+            </div>
+            <div class="kpi-card">
+              <span class="eyebrow">MAX POOL IMPACT (≤ 2.00% CAP)</span>
+              <span class="kpi-val mono accent-gold" id="kpiMaxImpact">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stepped Stacked Capacity & Gate-Transition Chart (ORE-style) -->
+        <div class="funnel-panel">
+          <div class="panel-head">
+            <span class="eyebrow">SOLANA CAPACITY &amp; SAFETY-GATE REGIME CURVE · $100 → $300K</span>
+            <div class="ore-toggle" role="tablist" aria-label="Stepped Chart Mode">
+              <button class="ore-pill active" data-chart-mode="capacity" type="button">Capacity</button>
+              <button class="ore-pill" data-chart-mode="share" type="button">Share %</button>
+            </div>
+          </div>
+          <div id="waffle-chart" class="svg-host"></div>
+        </div>
+
+        <!-- Deterministic Verdict + Stacked Pillar Breakdown SVG -->
+        <div class="verdict-grid">
+          <div class="verdict-copy">
+            <span class="eyebrow">DETERMINISTIC AGENT VERDICT</span>
+            <p id="editorial-headline" class="headline-text">Querying official CoinGecko MCP Server for live Solana Hard-Money liquidity...</p>
+            <p id="methodology-note" class="methodology-note mono"></p>
+          </div>
+          <div class="verdict-visual">
+            <span class="eyebrow">APPROVED PILLAR WEIGHTS (INTEGER BPS)</span>
+            <div id="pillar-stacked-chart" class="svg-host"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pure SVG Analytics Grid -->
+      <section class="charts-grid" aria-label="Liquidity Depth and Spread Radar Charts">
+        <div class="chart-panel">
+          <div class="chart-head">
+            <div>
+              <span class="eyebrow">GATE 1 · LIQUIDITY DEPTH &amp; 2% IMPACT THRESHOLD</span>
+              <h2 class="chart-title">Solana Primary DEX Pool Reserves (USD)</h2>
+            </div>
+            <span class="pill" id="min-pool-pill">Min ≥ $250K</span>
+          </div>
+          <div id="pool-depth-chart" class="svg-host"></div>
+        </div>
+
+        <div class="chart-panel">
+          <div class="chart-head">
+            <div>
+              <span class="eyebrow">GATE 2 · ANTI-WEEKEND RWA SPREAD RADAR</span>
+              <h2 class="chart-title">Solana DEX Price vs. CoinGecko Spot (±1.50% Band)</h2>
+            </div>
+            <span class="pill">Max ±150 bps</span>
+          </div>
+          <div id="spread-radar-chart" class="svg-host"></div>
+        </div>
+      </section>
+
+      <!-- Approved Basket + Solana Execution Studio -->
+      <section class="exec-grid" aria-label="Approved Allocation and Solana Proof Execution">
+        <div class="chart-panel">
+          <div class="chart-head">
+            <div>
+              <span class="eyebrow">VERIFIED EXECUTION BASKET</span>
+              <h2 class="chart-title">Approved Hard-Money Allocation</h2>
+            </div>
+            <span class="pill mono" id="sumBpsPill">10,000 bps</span>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Asset / Pillar</th>
+                  <th class="num">Weight</th>
+                  <th class="num">Allocation</th>
+                  <th class="num">Spread</th>
+                  <th class="num">Pool Depth</th>
+                  <th class="num">Impact</th>
+                </tr>
+              </thead>
+              <tbody id="allocationBody">
+                <tr><td colspan="6" class="empty-cell mono">Evaluating CoinGecko MCP snapshot...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="rejections-box" id="rejectionsBox" hidden>
+            <div class="rejections-title">SAFETY GATE REJECTIONS &amp; REDISTRIBUTION LOG</div>
+            <ul id="rejectionsList"></ul>
+          </div>
+        </div>
+
+        <div class="chart-panel">
+          <div class="chart-head">
+            <div>
+              <span class="eyebrow">ONCHAIN ATTESTATION &amp; ROUTING</span>
+              <h2 class="chart-title">Solana Execution Studio</h2>
+            </div>
+            <div class="mode-toggle">
+              <button class="mode-btn active" data-tab="devnet" type="button">Devnet Memo</button>
+              <button class="mode-btn" data-tab="mainnet" type="button">Mainnet Jupiter</button>
+            </div>
+          </div>
+
+          <div id="tabDevnet" class="tab-panel">
+            <p class="panel-desc">
+              Seal the canonical SHA-256 digest of cited CoinGecko MCP prices &amp; pool liquidity onto the <strong>Solana Memo Program</strong> (Devnet). Works even if your wallet is set to Mainnet.
+            </p>
+            <div class="code-box">
+              <div class="code-label">SOLANA MEMO PAYLOAD</div>
+              <div class="code-val mono" id="memoPayloadBox">—</div>
+            </div>
+            <div class="code-box">
+              <div class="code-label">CANONICAL SHA-256 DIGEST</div>
+              <div class="code-val mono small" id="fullHashBox">—</div>
+            </div>
+            <div class="action-row-split">
+              <button class="btn btn-primary flex-grow" id="signMemoBtn" type="button" disabled>
+                Sign Proof on Solana Devnet
+              </button>
+              <button class="btn" id="airdropDevnetBtn" type="button" title="Request 0.05 Devnet SOL to connected wallet">
+                + Devnet SOL
+              </button>
+            </div>
+            <div class="tx-result" id="txResultBox" hidden></div>
+          </div>
+
+          <div id="tabMainnet" class="tab-panel" hidden>
+            <p class="panel-desc">
+              Live Mainnet swap quotes via allowlisted Jupiter Quote API (`USDC → Approved Hard-Money SPL Mints`).
+            </p>
+            <button class="btn btn-primary full-width" id="fetchQuotesBtn" type="button" disabled>
+              Fetch Live Jupiter Mainnet Routes
+            </button>
+            <div id="jupiterQuotesList" class="quotes-list">
+              <div class="empty-cell mono">Run the oracle to quote approved routes.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full 8-Asset 3-Gate Audit Matrix -->
+      <section class="radar" aria-label="Full 8-Asset Safety Gate Audit">
+        <div class="radar-head">
+          <div>
+            <span class="eyebrow">COMPLETE DETERMINISTIC AUDIT MATRIX</span>
+            <h2 class="section-title">All 8 Solana Hard-Money Candidates (3 Safety Gates)</h2>
+            <p class="section-sub">Every candidate across Coinbase, Wormhole, Tether, Ondo &amp; xStocks evaluated live against Gate 1 (Liquidity), Gate 2 (Spread), and Gate 3 (Security/Volume).</p>
+          </div>
+          <div class="pillar-legend">
+            <span><i class="swatch" style="background:#F7931A"></i>Bitcoin</span>
+            <span><i class="swatch" style="background:#F5E727"></i>Gold</span>
+            <span><i class="swatch" style="background:#38BDF8"></i>US Treasuries</span>
+            <span><i class="swatch" style="background:#14F195"></i>Equities</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Asset / Issuer</th>
+                <th class="num">DEX Price</th>
+                <th class="num">Spot Ref</th>
+                <th class="num">24H</th>
+                <th class="num">Spread</th>
+                <th class="num">Primary Pool</th>
+                <th>G1 Liq</th>
+                <th>G2 Spread</th>
+                <th>G3 Sec</th>
+                <th>Gate Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody">
+              <tr><td colspan="10" class="empty-cell mono">Loading candidate audit...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Live CoinGecko MCP Trace -->
+      <section class="chart-panel trace-panel" aria-label="CoinGecko MCP Live Trace">
+        <div class="chart-head">
+          <div>
+            <span class="eyebrow">AUDITABLE PROTOCOL TELEMETRY</span>
+            <h2 class="chart-title">Live CoinGecko MCP JSON-RPC Trace</h2>
+          </div>
+          <span class="pill mono" id="traceSourceMeta">https://mcp.api.coingecko.com/mcp</span>
+        </div>
+        <div class="trace-list" id="traceList">
+          <div class="empty-cell mono">Awaiting CoinGecko MCP execution trace...</div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-brand">
+        <img src="/coingeko.svg" alt="CoinGecko" class="logo-cg-sm" />
+        <span>Market &amp; onchain data powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">CoinGecko API</a> &amp; CoinGecko MCP Server</span>
+      </span>
+      <span class="mono muted tiny">TargetsFi × Solana Hard-Money Agent Layer · 0 Build Step</span>
+    </footer>
+  </div>
+
+  <!-- Solana Wallet Kit Modal -->
+  <div id="wallet-modal" class="modal-backdrop" hidden>
+    <div class="modal-box wallet-modal-box" role="dialog" aria-modal="true" aria-labelledby="wallet-modal-title">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow">SOLANA WALLET KIT · WALLET STANDARD</span>
+          <h3 id="wallet-modal-title" class="modal-title">Connect a Solana Wallet</h3>
+        </div>
+        <button id="wallet-modal-close" class="btn btn-xs" type="button" aria-label="Close wallet modal">✕</button>
+      </div>
+      <div id="walletList" class="wallet-list"></div>
+      <p class="modal-tip mono">
+        Supports Phantom, Solflare, Backpack &amp; any Solana Wallet Standard extension.
+      </p>
+    </div>
+  </div>
+
+  <!-- Live 1200x630 Proof Card Modal -->
+  <div id="card-modal" class="modal-backdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow">LIVE PROOF CARD STUDIO · 1200×630</span>
+          <h3 id="modal-title" class="modal-title">Share Grounded SoV Verdict</h3>
+        </div>
+        <button id="modal-close" class="btn btn-xs" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-preview">
+        <img id="modal-img" src="/api/card.svg" alt="SoV-Money Core Verdict Card" width="1200" height="630" />
+      </div>
+      <p class="modal-tip mono">Step 1: Click <strong>Copy PNG Image</strong> · Step 2: Click <strong>Open X Composer</strong> and press <strong>Ctrl+V</strong>.</p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="modal-copy-png" type="button">1. Copy PNG Image</button>
+        <button class="btn btn-primary" id="modal-open-x" type="button">
+          <img src="/xcom.svg" alt="" class="icon-x icon-x-dark" aria-hidden="true" />2. Open X Composer
+        </button>
+        <button class="btn" id="modal-download-png" type="button">Download .PNG</button>
+        <button class="btn" id="modal-copy-embed" type="button">Copy Substack &lt;img&gt;</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

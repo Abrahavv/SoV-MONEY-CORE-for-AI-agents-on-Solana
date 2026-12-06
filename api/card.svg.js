@@ -1,0 +1,22 @@
+import { evaluateSoV } from '../lib/sovOracle.mjs';
+import { renderVerdictCardSvg } from '../lib/card.mjs';
+
+export default async function handler(req, res) {
+  try {
+    const url = new URL(req.url || '/', 'http://localhost');
+    const amountUsd = Number(url.searchParams.get('amountUsd') || 5000);
+    const mandate = url.searchParams.get('mandate') || 'balanced';
+
+    const verdict = await evaluateSoV({ amountUsd, mandate });
+    const svg = renderVerdictCardSvg(verdict);
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=60');
+    res.end(svg);
+  } catch (err) {
+    res.statusCode = 400;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: err.message || 'Card generation failed' }));
+  }
+}

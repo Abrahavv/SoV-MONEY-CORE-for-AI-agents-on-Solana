@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/api/run", "destination": "/api/run.js" },
+    { "source": "/api/jupiter-quote", "destination": "/api/jupiter-quote.js" },
+    { "source": "/api/card.svg", "destination": "/api/card.svg.js" },
+    { "source": "/skill/SKILL.md", "destination": "/SKILL.md" }
+  ],
+  "headers": [
+    {
+      "source": "/api/run",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    }
+  ]
+}
