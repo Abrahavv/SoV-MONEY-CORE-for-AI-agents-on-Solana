@@ -54,23 +54,24 @@ async function serveStatic(reqPath, res) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
-  if (url.pathname === '/api/run') {
+  const p = url.pathname;
+  if (p === '/api/run' || p === '/api/run.js') {
     await runHandler(req, res);
     return;
   }
-  if (url.pathname === '/api/mcp') {
+  if (p === '/api/mcp' || p === '/api/mcp.js') {
     await mcpHandler(req, res);
     return;
   }
-  if (url.pathname === '/api/jupiter-quote') {
+  if (p === '/api/jupiter-quote' || p === '/api/jupiter-quote.js') {
     await jupiterQuoteHandler(req, res);
     return;
   }
-  if (url.pathname === '/api/card.svg') {
+  if (p === '/api/card.svg' || p === '/api/card.svg.js') {
     await cardSvgHandler(req, res);
     return;
   }
-  if (url.pathname === '/skill/SKILL.md') {
+  if (p === '/skill/SKILL.md' || p === '/SKILL.md') {
     try {
       const md = await fs.readFile(SKILL_PATH);
       res.statusCode = 200;

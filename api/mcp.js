@@ -1,5 +1,5 @@
 import { ALLOWED_OUTPUT_MINTS, evaluateSoV } from '../lib/sovOracle.mjs';
-import { fetchJupiterQuote } from './jupiter-quote.js';
+import { fetchJupiterQuote } from '../lib/jupiter.mjs';
 
 const SERVER_INFO = {
   name: 'sov-money-core',
