@@ -4,6 +4,8 @@
 
 | | |
 | --- | --- |
+| **Live App** | https://sovforagentss.vercel.app |
+| **Live MCP Server** | `https://sovforagentss.vercel.app/api/mcp` |
 | **Track** | Long Tail: AI Agents with CoinGecko Data |
 | **Built by** | **TargetsFi** (`targetsfi`) |
 | **Coverage** | **4 Hard-Money Pillars** · **8 Verified Solana SPL Mints** (`cbBTC`, `WBTC`, `XAUt0`, `GLDx`, `USDY`, `SGOVx`, `SPYx`, `NVDAx`) |
@@ -39,11 +41,11 @@ node server.mjs
 
 ```bash
 # Channel 1 (Recommended): Connect Claude Code / Cursor directly to OUR deterministic MCP Server
-claude mcp add --transport http sov-money-core http://localhost:3000/api/mcp
+claude mcp add --transport http sov-money-core https://sovforagentss.vercel.app/api/mcp
 # Exposes 3 tools: evaluate_hard_money_allocation, audit_solana_sov_candidates, quote_solana_execution
 
 # Channel 2: Direct REST JSON API for Solana Agent Kit / ElizaOS / Python / TS bots
-curl -sX POST http://localhost:3000/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'
+curl -sX POST https://sovforagentss.vercel.app/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'
 
 # Channel 3: Portable SKILL.md directly over Official CoinGecko MCP Server
 claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp
@@ -156,7 +158,8 @@ SoV-Money Core Agents/
 │   └── card.svg.js          # GET /api/card.svg -> live 1200x630 SVG Verdict Card
 ├── lib/
 │   ├── mcpClient.mjs        # Streamable HTTP JSON-RPC CoinGecko MCP client + singleflight
-│   ├── sovOracle.mjs        # 4 Hard-Money pillars, 3 mandates, 3 gates, redistribution & SHA-256
+│   ├── sovOracle.mjs        # 4 Hard-Money pillars, 3 mandates, Water-Filling 3 gates & SHA-256
+│   ├── jupiter.mjs          # Shared allowlisted Jupiter Quote API client
 │   └── card.mjs             # Pure SVG 1200x630 Verdict Card renderer
 ├── tests/
 │   └── verify.mjs           # Automated E2E verification suite (gates, icons, SVG, anti-leak)
@@ -180,10 +183,10 @@ node server.mjs
 
 ```html
 <!-- Balanced $5,000 Verdict Card -->
-<img src="http://localhost:3000/api/card.svg?amountUsd=5000&mandate=balanced" alt="SoV-Money Core Verdict" width="1200" height="630" />
+<img src="https://sovforagentss.vercel.app/api/card.svg?amountUsd=5000&mandate=balanced" alt="SoV-Money Core Verdict" width="1200" height="630" />
 
 <!-- High-Capital $100,000 Redistribution Verdict Card -->
-<img src="http://localhost:3000/api/card.svg?amountUsd=100000&mandate=balanced" alt="SoV-Money Core $100K Redistribution" width="1200" height="630" />
+<img src="https://sovforagentss.vercel.app/api/card.svg?amountUsd=100000&mandate=balanced" alt="SoV-Money Core $100K Redistribution" width="1200" height="630" />
 ```
 
 ---

@@ -1330,3 +1330,32 @@ tr:hover td {
     gap: 4px;
   }
 }
+
+@media (max-width: 640px) {
+  .shell {
+    padding: 0 14px 40px;
+  }
+  .masthead {
+    padding: 22px 0 18px;
+  }
+  .masthead-title { font-size: 24px; }
+  .masthead-sub { font-size: 13.5px; }
+  .masthead-actions,
+  .control-actions,
+  .action-row-split {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .masthead-actions .btn,
+  .control-actions .btn,
+  .action-row-split .btn {
+    flex: 1 1 auto;
+  }
+  .hero, .chart-panel, .radar, .controls-bar {
+    padding: 14px;
+  }
+  .quote-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
