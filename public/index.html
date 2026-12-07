@@ -19,23 +19,32 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=2" />
 </head>
 <body>
   <div class="shell">
-    <!-- Top Utility Bar -->
-    <nav class="utility-bar" aria-label="Status bar">
+    <!-- Top 3-Zone Aevo Obsidian Header -->
+    <nav class="utility-bar" aria-label="Primary navigation">
       <div class="utility-left">
-        <img src="/TargesFi%20Logo.png" alt="TargetsFi" class="logo-targes-sm" />
-        <span class="utility-brand">TARGETSFI RESEARCH</span>
+        <a href="#" class="brand-link">
+          <img src="/TargesFi%20Logo.png" alt="TargetsFi" class="logo-targes-sm" />
+          <span class="utility-brand">TARGETSFI</span>
+        </a>
         <span class="status-pill" id="mcpStatusPill">
           <span class="status-dot" id="mcpStatusDot" aria-hidden="true"></span>
-          <span id="mcpStatusText">COINGECKO MCP LIVE</span>
+          <span id="mcpStatusText">LIVE</span>
         </span>
       </div>
+
+      <div class="nav-capsule" aria-label="Section links">
+        <a href="#app-main" class="nav-link">Oracle</a>
+        <a href="#how-it-works" class="nav-link">How It Works</a>
+        <a href="#faq" class="nav-link">FAQ</a>
+        <a href="https://superteam.fun/earn/hackathon/long-tail" class="nav-link nav-link-accent" target="_blank" rel="noopener noreferrer">Long Tail ↗</a>
+      </div>
+
       <div class="utility-right">
-        <span class="pill">8 SPL MINTS · 4 PILLARS</span>
-        <span id="updated-at" class="mono muted tiny">SYNCING MCP...</span>
+        <span id="updated-at" class="mono muted tiny hide-sm">SYNCING...</span>
         <button class="btn btn-xs btn-primary" id="connectWalletBtn" type="button">Connect Wallet</button>
         <div class="wallet-connected" id="walletConnectedBox" hidden>
           <button class="btn btn-xs wallet-addr-btn" id="walletAddrBtn" type="button" title="Click to copy address">
@@ -44,6 +53,12 @@
           </button>
           <button class="btn btn-xs btn-danger-ghost" id="disconnectWalletBtn" type="button">Disconnect</button>
         </div>
+        <a class="icon-btn" href="https://github.com/Abrahavv/SoV-MONEY-CORE-for-AI-agents-on-Solana" target="_blank" rel="noopener noreferrer" aria-label="GitHub Repository" title="GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.95 10.95 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+        </a>
+        <a class="icon-btn" href="https://x.com/targetsfi" target="_blank" rel="noopener noreferrer" aria-label="TargetsFi on X" title="TargetsFi on X">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+        </a>
       </div>
     </nav>
 
@@ -380,6 +395,66 @@
           <div class="empty-cell mono">Awaiting CoinGecko MCP execution trace...</div>
         </div>
       </section>
+
+      <!-- How It Works (4-Column Editorial Grid) -->
+      <section class="editorial-section" id="how-it-works" aria-label="How It Works">
+        <div class="editorial-head">
+          <span class="eyebrow">HOW IT WORKS</span>
+          <h2 class="section-title">Protect Solana Capital in Four Simple Steps</h2>
+        </div>
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num mono">01</span>
+            <h3 class="step-title">Choose Capital &amp; Mandate</h3>
+            <p class="step-copy">Pick how much USD you want to protect and select a treasury style: Pure Preservation, Balanced SoV, or Hard-Money BTC/Gold.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num mono">02</span>
+            <h3 class="step-title">Automatic 3-Gate Protection</h3>
+            <p class="step-copy">Every asset is screened live for pool depth, fair market pricing, and active trading volume so you avoid thin pools and hidden weekend markups.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num mono">03</span>
+            <h3 class="step-title">Smart Rebalancing</h3>
+            <p class="step-copy">If a market is too shallow for your size, the oracle caps that leg at 2% of pool liquidity and smoothly routes the rest into safer pillars or USDC.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num mono">04</span>
+            <h3 class="step-title">Verify &amp; Execute on Solana</h3>
+            <p class="step-copy">Connect your Solana wallet to seal a permanent proof of your decision on Devnet, preview Mainnet swap routes, or plug in your AI assistant.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- FAQ (Native HTML Accordion, 0 KB JS) -->
+      <section class="editorial-section" id="faq" aria-label="Frequently Asked Questions">
+        <div class="editorial-head">
+          <span class="eyebrow">FREQUENTLY ASKED QUESTIONS</span>
+          <h2 class="section-title">Everything You Need to Know</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary class="faq-q">What is SoV-Money Core and who is it for?</summary>
+            <p class="faq-a">SoV-Money Core is a Hard-Money treasury guide for Solana users, DAOs, and autonomous AI agents. Instead of guessing allocations, it builds a balanced basket across Bitcoin, Tokenized Gold, US Treasuries, and Blue-Chip Equities backed by real market liquidity.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-q">Where do the live prices and pool liquidity numbers come from?</summary>
+            <p class="faq-a">All spot reference prices, Solana DEX prices, 24-hour volumes, and pool reserves are fetched live from the CoinGecko API and official CoinGecko MCP Server. No numbers are estimated or invented.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-q">Why does an asset sometimes get capped or overflow into USDC?</summary>
+            <p class="faq-a">To protect you from slippage, no single allocation is allowed to exceed 2% of its primary Solana pool. When your capital is larger than a pool's safe capacity, the excess is automatically rebalanced into deeper Hard-Money pillars—or parked safely in USDC if all pools reach their 2% ceiling.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-q">Does SoV-Money Core ever hold or take custody of my funds?</summary>
+            <p class="faq-a">Never. The app is 100% non-custodial and stateless. Connecting your Solana wallet only lets you sign a lightweight Devnet Memo proof or review Mainnet swap links—you always stay in full control of your keys.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-q">How can my AI agent use SoV-Money Core automatically?</summary>
+            <p class="faq-a">In the "How Any AI Agent Connects" panel above, copy the one-line connection command for Claude Code, Cursor, or any compatible AI assistant. Your agent can then check live allocations, audit all 8 Solana assets, and quote execution routes on demand.</p>
+          </details>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
@@ -434,6 +509,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=2"></script>
 </body>
 </html>
