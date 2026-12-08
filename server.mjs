@@ -52,39 +52,50 @@ async function serveStatic(reqPath, res) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-  const p = url.pathname;
-  if (p === '/api/run' || p === '/api/run.js') {
-    await runHandler(req, res);
-    return;
-  }
-  if (p === '/api/mcp' || p === '/api/mcp.js') {
-    await mcpHandler(req, res);
-    return;
-  }
-  if (p === '/api/jupiter-quote' || p === '/api/jupiter-quote.js') {
-    await jupiterQuoteHandler(req, res);
-    return;
-  }
-  if (p === '/api/card.svg' || p === '/api/card.svg.js') {
-    await cardSvgHandler(req, res);
-    return;
-  }
-  if (p === '/skill/SKILL.md' || p === '/SKILL.md') {
-    try {
-      const md = await fs.readFile(SKILL_PATH);
-      res.statusCode = 200;
-      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-      res.end(md);
-    } catch {
-      res.statusCode = 404;
-      res.end('Not Found');
+  try {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const p = url.pathname;
+    if (p === '/api/run' || p === '/api/run.js') {
+      await runHandler(req, res);
+      return;
     }
-    return;
-  }
+    if (p === '/api/mcp' || p === '/api/mcp.js') {
+      await mcpHandler(req, res);
+      return;
+    }
+    if (p === '/api/jupiter-quote' || p === '/api/jupiter-quote.js') {
+      await jupiterQuoteHandler(req, res);
+      return;
+    }
+    if (p === '/api/card.svg' || p === '/api/card.svg.js') {
+      await cardSvgHandler(req, res);
+      return;
+    }
+    if (p === '/skill/SKILL.md' || p === '/SKILL.md') {
+      try {
+        const md = await fs.readFile(SKILL_PATH);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.end(md);
+      } catch {
+        res.statusCode = 404;
+        res.end('Not Found');
+      }
+      return;
+    }
 
-  await serveStatic(url.pathname, res);
+    await serveStatic(url.pathname, res);
+  } catch {
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ error: 'Internal server error' }));
+    }
+  }
 });
 
 server.listen(PORT, () => {

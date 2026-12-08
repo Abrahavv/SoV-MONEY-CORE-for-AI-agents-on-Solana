@@ -23,6 +23,14 @@
 
 ---
 
+## Live Visual Previews (Real-Time Production Cards)
+
+![SoV-Money Core Balanced $5,000 Live Verdict](https://sovforagentss.vercel.app/api/card.svg?amountUsd=5000&mandate=balanced)
+
+![SoV-Money Core $100,000 Water-Filling Redistribution Live Verdict](https://sovforagentss.vercel.app/api/card.svg?amountUsd=100000&mandate=balanced)
+
+---
+
 ## For Judges: Verify in 60 Seconds
 
 ```bash

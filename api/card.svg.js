@@ -4,7 +4,7 @@ import { renderVerdictCardSvg } from '../lib/card.mjs';
 export default async function handler(req, res) {
   try {
     const url = new URL(req.url || '/', 'http://localhost');
-    const amountUsd = Number(url.searchParams.get('amountUsd') || 5000);
+    const amountUsd = url.searchParams.has('amountUsd') ? Number(url.searchParams.get('amountUsd')) : 5000;
     const mandate = url.searchParams.get('mandate') || 'balanced';
 
     const verdict = await evaluateSoV({ amountUsd, mandate });

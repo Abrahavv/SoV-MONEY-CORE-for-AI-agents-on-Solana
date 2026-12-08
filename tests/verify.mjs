@@ -140,7 +140,25 @@ try {
 
   const malformedRes = await fetch(`http://localhost:${PORT}/%E0%A4%A`);
   assert.equal(malformedRes.status, 400, 'Malformed URI must return 400 without crashing server');
-  console.log('✓ [6/7] Stateless /api/mcp Streamable HTTP Server (initialize, 202 notif, 3 tools, live call) & URI guard verified');
+  console.log('✓ [6/8] Stateless /api/mcp Streamable HTTP Server (initialize, 202 notif, 3 tools, live call) & URI guard verified');
+
+  // Security headers, 413 payload limit & amountUsd=0 fail-closed
+  const rootRes = await fetch(`http://localhost:${PORT}/`);
+  assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(rootRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+
+  const bigBody = JSON.stringify({ amountUsd: 5000, pad: 'x'.repeat(70_000) });
+  const bigRes = await fetch(`http://localhost:${PORT}/api/run`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: bigBody
+  });
+  assert.equal(bigRes.status, 413, 'Oversized payload > 64KB must return 413 Payload Too Large');
+
+  const zeroCardRes = await fetch(`http://localhost:${PORT}/api/card.svg?amountUsd=0`);
+  assert.equal(zeroCardRes.status, 400, 'amountUsd=0 on /api/card.svg must fail closed with 400');
+  console.log('✓ [7/8] HTTP security headers (nosniff/DENY/Referrer-Policy), 413 cap & card fail-closed verified');
 } finally {
   srv.kill();
 }
@@ -185,5 +203,5 @@ assert.equal(
   fs.readFileSync('public/SKILL.md', 'utf8'),
   'skill/SKILL.md and public/SKILL.md must stay in sync'
 );
-console.log('✓ [7/7] Anti-leak security scan & SKILL.md parity passed (0 secrets in client or repository files)\n');
+console.log('✓ [8/8] Anti-leak security scan & SKILL.md parity passed (0 secrets in client or repository files)\n');
 console.log('ALL VERIFICATION CHECKS PASSED.');

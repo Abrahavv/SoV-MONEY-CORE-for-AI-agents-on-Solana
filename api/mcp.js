@@ -75,11 +75,29 @@ const TOOLS = [
   }
 ];
 
+const MAX_BODY_BYTES = 65_536;
+
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') return JSON.parse(req.body || '{}');
+  if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+      const err = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    return JSON.parse(req.body || '{}');
+  }
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) {
+      const err = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   return raw ? JSON.parse(raw) : {};
 }
@@ -291,13 +309,16 @@ export default async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify(single));
   } catch (err) {
-    res.statusCode = 400;
+    res.statusCode = err.statusCode === 413 ? 413 : 400;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(
       JSON.stringify({
         jsonrpc: '2.0',
         id: null,
-        error: { code: -32700, message: `Parse error: ${err.message}` }
+        error: {
+          code: err.statusCode === 413 ? -32000 : -32700,
+          message: err.statusCode === 413 ? 'Payload too large' : `Parse error: ${err.message}`
+        }
       })
     );
   }

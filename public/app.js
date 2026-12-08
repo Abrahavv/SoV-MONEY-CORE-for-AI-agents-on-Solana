@@ -559,8 +559,11 @@ function renderVerdict(v) {
     .join('');
 
   document.getElementById('editorial-headline').innerHTML = `${escHtml(v.editorialHeadline)} ${citeBadges}`;
+  const costBuf = v.estimatedCostModel
+    ? ` · Exec Buffer: LP ~${(v.estimatedCostModel.lpFeeBps / 100).toFixed(2)}% + Slippage ≤ ${(v.estimatedCostModel.maxSlippageBps / 100).toFixed(2)}%`
+    : '';
   document.getElementById('methodology-note').textContent =
-    `SHA-256: ${v.proof.hash} · Source: ${v.dataSource.endpoint}`;
+    `SHA-256: ${v.proof.hash} · Source: ${v.dataSource.endpoint}${costBuf}`;
 
   updateAgentCommands();
 
@@ -680,7 +683,13 @@ function renderVerdict(v) {
       : '<div class="empty-cell mono">Click "Fetch Live Jupiter Mainnet Routes" to quote approved legs.</div>';
 }
 
+let activeOracleAbortController = null;
+
 async function runOracle() {
+  if (activeOracleAbortController) activeOracleAbortController.abort();
+  const controller = new AbortController();
+  activeOracleAbortController = controller;
+
   showError('');
   const runBtn = document.getElementById('runOracleBtn');
   runBtn.disabled = true;
@@ -694,19 +703,25 @@ async function runOracle() {
     const res = await fetch('/api/run', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ amountUsd: amountVal, mandate: state.mandate })
+      body: JSON.stringify({ amountUsd: amountVal, mandate: state.mandate }),
+      signal: controller.signal
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    renderVerdict(data);
+    if (activeOracleAbortController === controller) {
+      renderVerdict(data);
+    }
   } catch (err) {
+    if (err?.name === 'AbortError') return;
     document.getElementById('app-main')?.classList.remove('is-loading');
     document.getElementById('mcpStatusDot').className = 'status-dot err';
     document.getElementById('mcpStatusText').textContent = 'MCP ERROR';
     showError(err.message);
   } finally {
-    runBtn.disabled = false;
-    runBtn.textContent = 'Run Oracle ⟶';
+    if (activeOracleAbortController === controller) {
+      runBtn.disabled = false;
+      runBtn.textContent = 'Run Oracle ⟶';
+    }
   }
 }
 
@@ -1156,6 +1171,7 @@ document.getElementById('amountInput').addEventListener('input', (e) => {
     b.classList.toggle('active', Number(b.dataset.amount) === val);
   });
   state.amountUsd = val;
+  updateAgentCommands();
 });
 
 document.getElementById('amountInput').addEventListener('keydown', (e) => {
