@@ -39,6 +39,9 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -63,9 +66,22 @@ html, body {
 .accent-gold { color: var(--c-gold); }
 
 .shell {
+  width: 100%;
   max-width: 1260px;
   margin: 0 auto;
   padding: 0 20px 56px;
+}
+
+.chart-panel,
+.radar,
+.hero,
+.verdict-copy,
+.verdict-visual,
+.masthead-left,
+.control-group,
+.editorial-section,
+.funnel-panel {
+  min-width: 0;
 }
 
 /* Top 3-Zone Aevo Obsidian Header */
@@ -1537,33 +1553,80 @@ tr:hover td {
   .hide-sm {
     display: none;
   }
-  .steps-grid {
-    grid-template-columns: 1fr;
-  }
-  .editorial-section {
-    padding: 16px;
-  }
   .shell {
     padding: 0 14px 40px;
   }
-  .masthead {
-    padding: 22px 0 18px;
+  .utility-bar {
+    grid-template-columns: 1fr;
+    gap: 10px;
   }
-  .masthead-title { font-size: 24px; }
+  .utility-left {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .utility-right {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .nav-capsule {
+    width: 100%;
+    justify-content: space-between;
+    padding: 4px;
+    gap: 2px;
+  }
+  .nav-link,
+  .nav-link-accent {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .masthead {
+    padding: 20px 0 18px;
+    gap: 16px;
+  }
+  .masthead-title { font-size: 26px; }
   .masthead-sub { font-size: 13.5px; }
-  .masthead-actions,
+  .partner-strip {
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 10px;
+  }
+  .logo-solana { height: 14px; }
+  .logo-cg { height: 17px; }
+  .masthead-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .masthead-actions .btn {
+    width: 100%;
+    padding: 8px 8px;
+    font-size: 11px;
+  }
   .control-actions,
   .action-row-split {
     width: 100%;
     flex-wrap: wrap;
   }
-  .masthead-actions .btn,
   .control-actions .btn,
   .action-row-split .btn {
     flex: 1 1 auto;
   }
-  .hero, .chart-panel, .radar, .controls-bar {
+  .steps-grid {
+    grid-template-columns: 1fr;
+  }
+  .editorial-section,
+  .hero,
+  .chart-panel,
+  .radar,
+  .controls-bar {
     padding: 14px;
+  }
+  .code-val {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    font-size: 11px;
   }
   .quote-row {
     flex-direction: column;
