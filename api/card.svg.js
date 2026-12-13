@@ -2,6 +2,20 @@ import { evaluateSoV } from '../lib/sovOracle.mjs';
 import { renderVerdictCardSvg } from '../lib/card.mjs';
 
 export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+    res.end();
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
   try {
     const url = new URL(req.url || '/', 'http://localhost');
     const amountUsd = url.searchParams.has('amountUsd') ? Number(url.searchParams.get('amountUsd')) : 5000;
@@ -13,7 +27,7 @@ export default async function handler(req, res) {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=60');
-    res.end(svg);
+    res.end(req.method === 'HEAD' ? undefined : svg);
   } catch (err) {
     res.statusCode = 400;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');

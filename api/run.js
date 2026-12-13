@@ -3,6 +3,12 @@ import { evaluateSoV } from '../lib/sovOracle.mjs';
 const MAX_BODY_BYTES = 65_536;
 
 async function readJsonBody(req) {
+  const contentLen = Number(req.headers?.['content-length'] || 0);
+  if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
+    const err = new Error('Payload too large');
+    err.statusCode = 413;
+    throw err;
+  }
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string') {
     if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
@@ -66,6 +72,7 @@ export default async function handler(req, res) {
     res.end(JSON.stringify(verdict));
   } catch (err) {
     res.statusCode = err.statusCode === 413 ? 413 : 400;
-    res.end(JSON.stringify({ error: err.message || 'Oracle evaluation failed' }));
+    const msg = err instanceof SyntaxError ? 'Invalid JSON payload' : (err.message || 'Oracle evaluation failed');
+    res.end(JSON.stringify({ error: msg }));
   }
 }

@@ -78,6 +78,12 @@ const TOOLS = [
 const MAX_BODY_BYTES = 65_536;
 
 async function readJsonBody(req) {
+  const contentLen = Number(req.headers?.['content-length'] || 0);
+  if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
+    const err = new Error('Payload too large');
+    err.statusCode = 413;
+    throw err;
+  }
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string') {
     if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
@@ -317,7 +323,7 @@ export default async function handler(req, res) {
         id: null,
         error: {
           code: err.statusCode === 413 ? -32000 : -32700,
-          message: err.statusCode === 413 ? 'Payload too large' : `Parse error: ${err.message}`
+          message: err.statusCode === 413 ? 'Payload too large' : 'Invalid JSON payload'
         }
       })
     );

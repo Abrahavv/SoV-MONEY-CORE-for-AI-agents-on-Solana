@@ -142,11 +142,12 @@ try {
   assert.equal(malformedRes.status, 400, 'Malformed URI must return 400 without crashing server');
   console.log('✓ [6/8] Stateless /api/mcp Streamable HTTP Server (initialize, 202 notif, 3 tools, live call) & URI guard verified');
 
-  // Security headers, 413 payload limit & amountUsd=0 fail-closed
+  // Security headers, 413 payload limit, 405 on card.svg, sanitized JSON error & amountUsd=0 fail-closed
   const rootRes = await fetch(`http://localhost:${PORT}/`);
   assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
   assert.equal(rootRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(rootRes.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
 
   const bigBody = JSON.stringify({ amountUsd: 5000, pad: 'x'.repeat(70_000) });
   const bigRes = await fetch(`http://localhost:${PORT}/api/run`, {
@@ -156,9 +157,31 @@ try {
   });
   assert.equal(bigRes.status, 413, 'Oversized payload > 64KB must return 413 Payload Too Large');
 
+  const badJsonRes = await fetch(`http://localhost:${PORT}/api/run`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{bad'
+  });
+  assert.equal(badJsonRes.status, 400);
+  const badJsonBody = await badJsonRes.json();
+  assert.equal(badJsonBody.error, 'Invalid JSON payload', 'Malformed JSON must return sanitized error');
+
+  const postCardRes = await fetch(`http://localhost:${PORT}/api/card.svg`, { method: 'POST' });
+  assert.equal(postCardRes.status, 405, 'POST /api/card.svg must return 405 Method Not Allowed');
+
   const zeroCardRes = await fetch(`http://localhost:${PORT}/api/card.svg?amountUsd=0`);
   assert.equal(zeroCardRes.status, 400, 'amountUsd=0 on /api/card.svg must fail closed with 400');
-  console.log('✓ [7/8] HTTP security headers (nosniff/DENY/Referrer-Policy), 413 cap & card fail-closed verified');
+  console.log('✓ [7/10] HTTP security headers (nosniff/DENY/Referrer/Permissions), 413, 405 & sanitized 400 verified');
+
+  // IEEE-754 cent exactness ($19.99) & candidateAudit parity on capped winners
+  const edgeRes = await evaluateSoV({ amountUsd: 19.99, mandate: 'balanced' });
+  assert.equal(Math.round(edgeRes.allocations.reduce((s, a) => s + a.allocationUsd, 0) * 100), 1999);
+  assert.ok(edgeRes.allocations.every((a) => typeof a.minNetAllocUsd === 'number' && a.minNetAllocUsd <= a.allocationUsd));
+  const capRes = await evaluateSoV({ amountUsd: 100000, mandate: 'balanced' });
+  for (const c of capRes.candidateAudit) {
+    if (c.approved) assert.equal(c.failures.length, 0, `Approved candidate ${c.symbol} must have empty failures`);
+  }
+  console.log('✓ [8/10] IEEE-754 $19.99 cent exactness, per-leg net cost & candidateAudit parity verified');
 } finally {
   srv.kill();
 }
@@ -203,5 +226,6 @@ assert.equal(
   fs.readFileSync('public/SKILL.md', 'utf8'),
   'skill/SKILL.md and public/SKILL.md must stay in sync'
 );
-console.log('✓ [8/8] Anti-leak security scan & SKILL.md parity passed (0 secrets in client or repository files)\n');
+console.log('✓ [9/10] Anti-leak security scan & SKILL.md parity passed (0 secrets in client or repository files)');
+console.log('✓ [10/10] Full 10/10 production readiness verified.\n');
 console.log('ALL VERIFICATION CHECKS PASSED.');

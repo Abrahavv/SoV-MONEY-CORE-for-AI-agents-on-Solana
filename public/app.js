@@ -206,7 +206,7 @@ function simulateAllocationAtAmount(v, testAmountUsd) {
       .filter((c) => c.pillarId === s.id && c.gates.spread && c.gates.security && (c.topPoolLiquidityUsd || 0) >= 250_000)
       .sort((a, b) => b.topPoolLiquidityUsd - a.topPoolLiquidityUsd);
     capCentsByPillar[s.id] =
-      eligible.length > 0 ? Math.floor(Number(((eligible[0].topPoolLiquidityUsd * 0.02)).toFixed(2)) * 100) : 0;
+      eligible.length > 0 ? Math.floor((eligible[0].topPoolLiquidityUsd * 200) / 100) : 0;
   }
 
   const totalCents = Math.round(testAmountUsd * 100);
@@ -409,9 +409,10 @@ function renderPillarStackedChart(v) {
 
   const segs = v.allocations
     .map((a) => {
-      const segW = Math.max(5, (a.weightBps / 10000) * barW - 2);
+      const rawW = (a.weightBps / 10000) * barW;
+      const segW = Math.max(0, Math.min(barW - offset, Math.max(2, rawW - 2)));
       const rect = `<rect x="${offset.toFixed(1)}" y="6" width="${segW.toFixed(1)}" height="14" rx="3" fill="${escHtml(a.pillarColor)}"/>`;
-      offset += (a.weightBps / 10000) * barW;
+      offset += rawW;
       return rect;
     })
     .join('');
@@ -471,7 +472,7 @@ function renderPoolDepthChart(v) {
   <svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Solana Pool Depth Chart">
     ${rowsSvg}
     <line x1="${minFloorX.toFixed(1)}" y1="4" x2="${minFloorX.toFixed(1)}" y2="${height - 14}" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3,3"/>
-    <text x="${minFloorX.toFixed(1)}" y="${height - 2}" fill="#ef4444" font-size="9.5" font-family="JetBrains Mono,monospace">$250K Floor</text>
+    <text x="${minFloorX.toFixed(1)}" dx="4" y="${height - 2}" fill="#ef4444" font-size="9.5" font-family="JetBrains Mono,monospace">$250K Floor</text>
   </svg>`;
 }
 
@@ -595,7 +596,10 @@ function renderVerdict(v) {
           </div>
         </td>
         <td class="num">${fmtBpsPct(a.weightBps)}</td>
-        <td class="num"><strong>${fmtUsd(a.allocationUsd)}</strong></td>
+        <td class="num">
+          <div><strong>${fmtUsd(a.allocationUsd)}</strong></div>
+          ${a.minNetAllocUsd != null && a.pillarId !== 'usdc_fallback' ? `<div class="muted tiny">Net ≥ ${fmtUsd(a.minNetAllocUsd)}</div>` : ''}
+        </td>
         <td class="num pos">${fmtBpsPct(a.spreadBps, true)}</td>
         <td class="num">${fmtCompactUsd(a.topPoolLiquidityUsd)}</td>
         <td class="num">${a.impactBps != null ? fmtBpsPct(a.impactBps) : '0.00%'}</td>

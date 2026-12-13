@@ -29,6 +29,8 @@
 
 ![SoV-Money Core $100,000 Water-Filling Redistribution Live Verdict](https://sovforagentss.vercel.app/api/card.svg?amountUsd=100000&mandate=balanced)
 
+![SoV-Money Core $250,000 Pool Saturation & USDC Overflow Reserve Live Verdict](https://sovforagentss.vercel.app/api/card.svg?amountUsd=250000&mandate=balanced)
+
 ---
 
 ## For Judges: Verify in 60 Seconds
@@ -78,7 +80,7 @@ claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp
 ### Core Capabilities
 
 1. **4 Curated Hard-Money Pillars (8 Verified Solana SPL Mints):** Evaluates two competing institutional issuers per pillar (`cbBTC` vs. `WBTC`, `XAUt0` vs. `GLDx`, `USDY` vs. `SGOVx`, `SPYx` vs. `NVDAx`) and selects the highest-liquidity, tightest-spread winner.
-2. **Stepped Capacity & Safety-Gate Regime Curve (`$100 → $300K`) + Pure SVG Radar Charts:** Interactive 54-bin stepped stacked chart (`Capacity | Share %` toggle) visualizing exact 2.00% Solana pool saturation & water-filling across capital tiers, paired with a **Solana Pool Depth Bar Chart** (`$250K` floor marker) and a **Center-Zero Anti-Weekend Spread Radar** (`±1.50%` safe corridor) — all rendered in pure SVG (`0 KB` chart libraries).
+2. **Stepped Capacity & Safety-Gate Regime Curve (`$100 → $300K`) + Pure SVG Radar Charts:** Interactive 54-bin stepped stacked chart (`Capacity | Hard-Money Cap` toggle) visualizing exact 2.00% Solana pool saturation & water-filling across capital tiers, paired with a **Solana Pool Depth Bar Chart** (`$250K` floor marker) and a **Center-Zero Anti-Weekend Spread Radar** (`±1.50%` safe corridor) — all rendered in pure SVG (`0 KB` chart libraries).
 3. **Live Auditable CoinGecko MCP Trace:** Every execution displays the exact JSON-RPC steps (`mcp.initialize` → `mcp.tools/call(execute)`), endpoint URL, HTTP status, and millisecond latency.
 4. **Zero-Build Solana Wallet Kit + Devnet Memo Proof + Mainnet Jupiter Routing:** Native **Solana Wallet Standard** multi-wallet selector (`Phantom`, `Solflare`, `Backpack`, `Brave Wallet`) with Connect, Copy Address, and Disconnect — signing an immutable `SOV1|<mandate>|<usd>|<sha256_prefix>` memo and broadcasting directly to Solana Devnet, plus live `USDC → SPL` quotes via Jupiter Quote API.
 5. **Viral Proof Card Studio (`/api/card.svg` + 1-Click PNG Copy):** Server-rendered `1200×630` SVG Verdict Cards with pillar colors, SHA-256 hash, and CoinGecko attribution ready for X (`Ctrl+V`) and Substack `<img>` embeds.
