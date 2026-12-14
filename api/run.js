@@ -35,10 +35,11 @@ async function readJsonBody(req) {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
+    res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS');
     res.end();
     return;
   }
@@ -49,30 +50,47 @@ export default async function handler(req, res) {
   try {
     let amountUsd = 5000;
     let mandate = 'balanced';
-    let bypassCache = false;
 
     if (req.method === 'POST') {
       const body = await readJsonBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        const err = new Error('Invalid JSON payload');
+        err.statusCode = 400;
+        throw err;
+      }
       amountUsd = body.amountUsd ?? amountUsd;
       mandate = body.mandate ?? mandate;
-      bypassCache = Boolean(body.bypassCache);
-    } else if (req.method === 'GET') {
-      const url = new URL(req.url, 'http://localhost');
+    } else if (req.method === 'GET' || req.method === 'HEAD') {
+      const url = new URL(req.url || '/', 'http://localhost');
       if (url.searchParams.has('amountUsd')) amountUsd = Number(url.searchParams.get('amountUsd'));
       if (url.searchParams.has('mandate')) mandate = url.searchParams.get('mandate');
-      bypassCache = url.searchParams.get('bypassCache') === '1';
     } else {
       res.statusCode = 405;
+      res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS');
       res.end(JSON.stringify({ error: 'Method not allowed' }));
       return;
     }
 
-    const verdict = await evaluateSoV({ amountUsd, mandate, bypassCache });
+    const verdict = await evaluateSoV({ amountUsd, mandate });
     res.statusCode = 200;
-    res.end(JSON.stringify(verdict));
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(verdict));
   } catch (err) {
-    res.statusCode = err.statusCode === 413 ? 413 : 400;
-    const msg = err instanceof SyntaxError ? 'Invalid JSON payload' : (err.message || 'Oracle evaluation failed');
-    res.end(JSON.stringify({ error: msg }));
+    if (err instanceof SyntaxError) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ error: 'Invalid JSON payload' }));
+      return;
+    }
+    if (err?.statusCode === 413) {
+      res.statusCode = 413;
+      res.end(JSON.stringify({ error: 'Payload too large' }));
+      return;
+    }
+    if (err?.statusCode === 400) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ error: err.message }));
+      return;
+    }
+    res.statusCode = 502;
+    res.end(JSON.stringify({ error: 'Upstream CoinGecko market feed temporarily unavailable' }));
   }
 }

@@ -1,4 +1,4 @@
-import { ALLOWED_OUTPUT_MINTS, evaluateSoV } from '../lib/sovOracle.mjs';
+import { evaluateSoV, validateExecutionGuard } from '../lib/sovOracle.mjs';
 import { fetchJupiterQuote } from '../lib/jupiter.mjs';
 
 const SERVER_INFO = {
@@ -6,11 +6,14 @@ const SERVER_INFO = {
   version: '1.0.0'
 };
 
+const MAX_BODY_BYTES = 65_536;
+const MAX_RPC_BATCH = 10;
+
 const TOOLS = [
   {
     name: 'evaluate_hard_money_allocation',
     description:
-      'Deterministic Hard-Money (Store of Value) treasury allocation oracle on Solana powered live by CoinGecko MCP. Evaluates Bitcoin (cbBTC/WBTC), Tokenized Gold (XAUt0/GLDx), US Treasuries (USDY/SGOVx), and Blue-Chip Equities (SPYx/NVDAx) across 3 fail-closed safety gates (Liquidity >= $250K & Water-Filling capped at 2.00% pool impact, Spread <= +-1.50% vs spot, 24h DEX volume/security), returning exact 10,000 bps weights, USD allocations, SHA-256 proof digest, and Solana Memo payload.',
+      'Deterministic Hard-Money (Store of Value) treasury allocation oracle on Solana powered live by CoinGecko MCP. Evaluates Bitcoin (cbBTC/WBTC), Tokenized Gold (XAUt0/GLDx), US Treasuries (USDY/SGOVx), and Blue-Chip Equities (SPYx/NVDAx) across 3 fail-closed safety gates (Liquidity >= $250K & Water-Filling capped at 2.00% pool impact, Spread <= +-1.50% vs spot, Onchain Verification & Reserve Integrity), returning exact 10,000 bps weights, USD allocations, SHA-256 proof digest, and Solana Memo payload.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -33,7 +36,7 @@ const TOOLS = [
   {
     name: 'audit_solana_sov_candidates',
     description:
-      'Returns the complete 3-gate live audit matrix for all 8 verified Solana Hard-Money SPL mints (DEX price, CoinGecko spot reference, spread bps, primary pool liquidity, 24h volume, and pass/fail gate status).',
+      'Returns the complete 3-gate live audit matrix for all 8 verified Solana Hard-Money SPL mints (DEX price, CoinGecko spot reference, spread bps, primary pool liquidity, 24h volume, verified CoinGecko coin ID, and pass/fail gate status).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -50,7 +53,7 @@ const TOOLS = [
   {
     name: 'quote_solana_execution',
     description:
-      'Fetches a live Mainnet swap quote via Jupiter Quote API from USDC into one of the 8 allowlisted Solana Hard-Money SPL mints.',
+      'Enforces the 3 fail-closed SoV safety gates and 2.00% pool impact ceiling server-side, then fetches a live Mainnet swap quote via Jupiter Quote API from USDC into an approved Hard-Money SPL mint (returning normalized priceImpactPct in percent and priceImpactBps in basis points).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -60,13 +63,15 @@ const TOOLS = [
         },
         amountUsd: {
           type: 'number',
-          description: 'USDC amount in USD to swap ($1 to $10,000,000).',
+          description: 'USDC amount in USD to swap ($1 to $10,000,000, subject to <= 2.00% primary pool cap).',
           minimum: 1,
           maximum: 10000000
         },
         slippageBps: {
           type: 'number',
-          description: 'Max slippage in basis points (10 to 300, default 50).'
+          description: 'Max slippage in basis points (10 to 300, default 50).',
+          minimum: 10,
+          maximum: 300
         }
       },
       required: ['outputMint', 'amountUsd']
@@ -74,8 +79,6 @@ const TOOLS = [
     annotations: { readOnlyHint: true }
   }
 ];
-
-const MAX_BODY_BYTES = 65_536;
 
 async function readJsonBody(req) {
   const contentLen = Number(req.headers?.['content-length'] || 0);
@@ -190,14 +193,15 @@ async function handleRpcMessage(msg) {
 
       if (toolName === 'quote_solana_execution') {
         const outputMint = String(args.outputMint || '').trim();
-        if (!ALLOWED_OUTPUT_MINTS.has(outputMint)) {
-          throw new Error('outputMint is not in the verified 8-asset Hard-Money allowlist');
+        const amountUsd = Number(args.amountUsd);
+        const rawSlippage = args.slippageBps !== undefined ? Number(args.slippageBps) : 50;
+        if (!Number.isFinite(rawSlippage) || rawSlippage < 10 || rawSlippage > 300) {
+          throw new Error('slippageBps must be between 10 and 300');
         }
-        const amountUsd = Number(args.amountUsd || 0);
-        if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 10_000_000) {
-          throw new Error('amountUsd must be between $1 and $10,000,000');
-        }
-        const slippageBps = Math.min(300, Math.max(10, Number(args.slippageBps || 50)));
+        const slippageBps = Math.round(rawSlippage);
+
+        await validateExecutionGuard({ outputMint, amountUsd });
+
         const quote = await fetchJupiterQuote(
           outputMint,
           Math.round(amountUsd * 1_000_000),
@@ -223,7 +227,7 @@ async function handleRpcMessage(msg) {
         id,
         result: {
           isError: true,
-          content: [{ type: 'text', text: `Error: ${err.message}` }]
+          content: [{ type: 'text', text: `Error: ${err?.message || 'Tool execution failed'}` }]
         }
       };
     }
@@ -255,7 +259,6 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const accept = String(req.headers.accept || '');
-    // Stateless Streamable HTTP MCP spec: return 405 for standalone SSE stream probes
     if (accept.includes('text/event-stream') && !accept.includes('text/html')) {
       res.statusCode = 405;
       res.setHeader('Allow', 'POST, OPTIONS');
@@ -284,6 +287,7 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     res.statusCode = 405;
+    res.setHeader('Allow', 'GET, POST, DELETE, OPTIONS');
     res.end();
     return;
   }
@@ -292,6 +296,24 @@ export default async function handler(req, res) {
   try {
     const body = await readJsonBody(req);
     if (Array.isArray(body)) {
+      if (body.length === 0 || body.length > MAX_RPC_BATCH) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: -32600,
+              message:
+                body.length === 0
+                  ? 'Invalid empty JSON-RPC batch'
+                  : `JSON-RPC batch exceeds limit of ${MAX_RPC_BATCH} messages`
+            }
+          })
+        );
+        return;
+      }
       const results = (await Promise.all(body.map(handleRpcMessage))).filter(Boolean);
       if (results.length === 0) {
         res.statusCode = 202;
@@ -315,15 +337,15 @@ export default async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify(single));
   } catch (err) {
-    res.statusCode = err.statusCode === 413 ? 413 : 400;
+    res.statusCode = err?.statusCode === 413 ? 413 : 400;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(
       JSON.stringify({
         jsonrpc: '2.0',
         id: null,
         error: {
-          code: err.statusCode === 413 ? -32000 : -32700,
-          message: err.statusCode === 413 ? 'Payload too large' : 'Invalid JSON payload'
+          code: err?.statusCode === 413 ? -32000 : -32700,
+          message: err?.statusCode === 413 ? 'Payload too large' : 'Invalid JSON payload'
         }
       })
     );

@@ -24,7 +24,14 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-async function serveStatic(reqPath, res) {
+async function serveStatic(req, reqPath, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET, HEAD');
+    res.end('Method Not Allowed');
+    return;
+  }
+
   let decoded;
   try {
     decoded = decodeURIComponent(reqPath === '/' ? '/index.html' : reqPath);
@@ -33,17 +40,36 @@ async function serveStatic(reqPath, res) {
     res.end('Bad Request');
     return;
   }
+
+  if (decoded.includes('\0')) {
+    res.statusCode = 400;
+    res.end('Bad Request');
+    return;
+  }
+
   const fullPath = path.resolve(PUBLIC_DIR, `.${decoded}`);
-  if (!fullPath.startsWith(PUBLIC_DIR)) {
+  const rel = path.relative(PUBLIC_DIR, fullPath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;
   }
+
   try {
-    const data = await fs.readFile(fullPath);
+    const stat = await fs.stat(fullPath);
+    if (!stat.isFile()) {
+      res.statusCode = 404;
+      res.end('Not Found');
+      return;
+    }
     const ext = path.extname(fullPath).toLowerCase();
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const data = await fs.readFile(fullPath);
     res.end(data);
   } catch {
     res.statusCode = 404;
@@ -77,11 +103,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/skill/SKILL.md' || p === '/SKILL.md') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.statusCode = 405;
+        res.setHeader('Allow', 'GET, HEAD');
+        res.end('Method Not Allowed');
+        return;
+      }
       try {
         const md = await fs.readFile(SKILL_PATH);
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-        res.end(md);
+        res.end(req.method === 'HEAD' ? undefined : md);
       } catch {
         res.statusCode = 404;
         res.end('Not Found');
@@ -89,7 +121,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    await serveStatic(url.pathname, res);
+    await serveStatic(req, url.pathname, res);
   } catch {
     if (!res.headersSent) {
       res.statusCode = 500;

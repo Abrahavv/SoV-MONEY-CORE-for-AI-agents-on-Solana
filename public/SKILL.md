@@ -1,24 +1,24 @@
 ---
 name: sov-money-core
-description: Deterministic Hard-Money (Store of Value) oracle for AI agents allocating treasury capital on Solana across Bitcoin, Tokenized Gold, US Treasuries, and Blue-Chip Equities using the official CoinGecko MCP Server. Enforces 3 fail-closed safety gates (liquidity, anti-weekend spread, onchain security) with zero hallucinated figures.
+description: Deterministic Hard-Money (Store of Value) oracle and execution guardrail for AI agents allocating treasury capital on Solana across Bitcoin, Tokenized Gold, US Treasuries, and Blue-Chip Equities using the official CoinGecko MCP Server. Enforces 3 fail-closed safety gates (liquidity, anti-weekend spread, onchain verification & reserve integrity) with zero hallucinated figures.
 ---
 
 # SoV-Money Core — Hard-Money Oracle Skill
 
 ## Mandatory Rules
-1. **Zero Hallucinations:** NEVER estimate, invent, or recall prices, pool liquidity, or spreads from memory. Query live data exclusively through the official **CoinGecko MCP Server** (`https://mcp.api.coingecko.com/mcp` or `https://mcp.pro-api.coingecko.com/mcp`).
+1. **Zero Hallucinations:** NEVER estimate, invent, or recall prices, pool liquidity, or spreads from memory. Query live data exclusively through the official **CoinGecko MCP Server** (`https://mcp.pro-api.coingecko.com/mcp` or `https://mcp.api.coingecko.com/mcp`).
 2. **Fail-Closed Discipline:** If any required price or pool metric is missing, reject that asset. If all pillars fail, emit `100% USDC Hold` (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
 3. **Attribution:** Every response MUST include: *"Market & onchain data powered by CoinGecko API"*.
 
 ## 0. Fast Path: Connect Directly to SoV-Money Core MCP Server
-If you have access to a deployed or local **SoV-Money Core** instance (`<ORIGIN>/api/mcp`), connect to its deterministic MCP server to execute all math in Node with zero arithmetic errors:
+If you have access to a deployed or local **SoV-Money Core** instance (`<ORIGIN>/api/mcp`), connect to its deterministic MCP server to execute all math in Node with zero arithmetic errors and server-enforced 3-gate guardrails:
 ```bash
 claude mcp add --transport http sov-money-core <ORIGIN>/api/mcp
 ```
 Available deterministic MCP tools on `/api/mcp`:
 - `evaluate_hard_money_allocation({ amountUsd, mandate })`
 - `audit_solana_sov_candidates({ amountUsd })`
-- `quote_solana_execution({ outputMint, amountUsd, slippageBps })`
+- `quote_solana_execution({ outputMint, amountUsd, slippageBps })` — enforces live 3-gate eligibility and `<= 2.00%` primary pool impact server-side, returning normalized `priceImpactPct` (percent) and `priceImpactBps` (bps).
 
 If `/api/mcp` is not connected, execute the standalone procedure below directly over the official **CoinGecko MCP Server** (`https://mcp.api.coingecko.com/mcp`).
 
@@ -39,15 +39,15 @@ If `/api/mcp` is not connected, execute the standalone procedure below directly 
 ## 3. Execution Procedure (Single-Pass DAG)
 1. **Fetch Live Data via CoinGecko MCP:**
    - Spot reference prices (`simple.price.get`) for all reference IDs in `usd`.
-   - Solana onchain token prices, 24h volumes, total reserves, and primary pool liquidity (`onchain.networks.tokens.multi.getAddresses` with `network: 'solana', include: 'top_pools'`).
+   - Solana onchain token prices, 24h volumes, total reserves, CoinGecko listing IDs (`coingecko_coin_id`), and primary pool liquidity (`onchain.networks.tokens.multi.getAddresses` with `network: 'solana', include: 'top_pools'`), preferring direct `USDC`/`USDT` pools `>= $250,000` and inverting 24h pool change whenever the audited token is `quote_token`.
 2. **Apply 3 Deterministic Safety Gates per Candidate:**
-   - **Gate 1 — Liquidity:** `topPoolReserveUsd >= 250000` AND `allocationUsd <= topPoolReserveUsd * 0.02` (≤ 2% pool impact).
-   - **Gate 2 — Spread (Anti-Weekend RWA Trap):** `abs((dexPriceUsd - refPriceUsd) / refPriceUsd) <= 0.015` (≤ ±1.50%).
-   - **Gate 3 — Security / Activity:** `volume24hUsd > 0`, verified `topPool`, and `totalReserveUsd >= 250000`.
+   - **Gate 1 — Liquidity Depth:** `topPoolReserveUsd >= 250000` AND `allocationUsd <= topPoolReserveUsd * 0.02` (≤ 2.00% pool impact).
+   - **Gate 2 — Anti-Weekend Spread:** `abs((dexPriceUsd - refPriceUsd) / refPriceUsd) <= 0.015` (≤ ±1.50%).
+   - **Gate 3 — Onchain Verification & Reserve Integrity:** verified `coingecko_coin_id`, `volume24hUsd > 0`, verified `topPool`, and `totalReserveUsd >= 250000`.
 3. **Select & Water-Fill Capped Allocation:**
-   - Pick the highest-liquidity eligible candidate per pillar (passing Gate 2 Spread, Gate 3 Security, and `topPoolReserveUsd >= 250000`).
+   - Pick the highest-liquidity eligible candidate per pillar (tie-breaking by tightest absolute spread).
    - Allocate capital proportionally using **Water-Filling capped at `2.00%` of each pillar's primary Solana pool** (`capUsd = topPoolReserveUsd * 0.02`): any excess above a pillar's `2.00%` cap flows proportionally into remaining uncapped Hard-Money pillars.
    - If total capital exceeds the combined `2.00%` headroom of all eligible Hard-Money pools, route ONLY the remaining overflow to `USDC Liquidity Overflow Reserve` (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) — or `100% USDC Hold` if zero pillars are eligible.
    - Normalize final weights in integer basis points summing to exactly `10000 bps` and exact USD cents.
 4. **Emit Verifiable Output:**
-   - Return structured JSON with `allocations`, `rejections`, cited CoinGecko prices/liquidity, a `SHA-256` digest of the verdict payload, and a Solana Memo string (`SOV1|<mandate>|<amountUsd>|<sha256_prefix>`).
+   - Return structured JSON with `allocations`, `rejections`, cited CoinGecko prices/liquidity, a canonical `SHA-256` digest of the verdict payload, and a Solana Memo string (`SOV1|<mandate>|<amountUsd>|<sha256_prefix>`).

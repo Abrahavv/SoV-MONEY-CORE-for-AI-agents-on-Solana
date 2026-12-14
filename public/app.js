@@ -29,10 +29,28 @@ const MANDATE_BASE_WEIGHTS = {
   ]
 };
 
+function hydrateInitialUrlState() {
+  try {
+    const qs = new URLSearchParams(window.location.search);
+    const rawAmt = Number(qs.get('amount') ?? qs.get('amountUsd'));
+    const rawMandate = qs.get('mandate');
+    const rawChart = qs.get('chart');
+    return {
+      amountUsd: Number.isFinite(rawAmt) && rawAmt >= 10 && rawAmt <= 10_000_000 ? rawAmt : 5000,
+      mandate: rawMandate && Object.prototype.hasOwnProperty.call(MANDATE_BASE_WEIGHTS, rawMandate) ? rawMandate : 'balanced',
+      chartMode: rawChart === 'real' ? 'real' : 'capacity'
+    };
+  } catch {
+    return { amountUsd: 5000, mandate: 'balanced', chartMode: 'capacity' };
+  }
+}
+
+const initialUrlState = hydrateInitialUrlState();
+
 const state = {
-  amountUsd: 5000,
-  mandate: 'balanced',
-  chartMode: 'capacity',
+  amountUsd: initialUrlState.amountUsd,
+  mandate: initialUrlState.mandate,
+  chartMode: initialUrlState.chartMode,
   verdict: null,
   wallet: null // { name, icon, pubkey, kind: 'standard'|'legacy', standardWallet, standardAccount, legacyProvider, unsubscribe }
 };
@@ -133,12 +151,57 @@ function escHtml(s) {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeHttpsUrl(u) {
+  if (typeof u !== 'string') return '';
+  const trimmed = u.trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(trimmed) ? trimmed : '';
+}
+
+function sanitizeWalletIconUrl(u) {
+  if (typeof u !== 'string') return '';
+  const trimmed = u.trim();
+  if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) return trimmed;
+  if (/^data:image\/(png|svg\+xml|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+  return '';
+}
+
+// Declarative capture-phase fallback for broken asset icons (zero inline JS onerror attributes)
+document.addEventListener(
+  'error',
+  (e) => {
+    const el = e.target;
+    if (el && el.tagName === 'IMG' && el.dataset && el.dataset.assetImg === '1') {
+      el.remove();
+    }
+  },
+  true
+);
+
 function fmtUsd(val, decimals = 2) {
   if (val == null || !Number.isFinite(Number(val))) return '—';
   return '$' + Number(val).toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals
   });
+}
+
+function fmtExactHeroUsd(val) {
+  if (val == null || !Number.isFinite(Number(val))) return '—';
+  const cents = Math.round(Number(val) * 100);
+  return fmtUsd(cents / 100, cents % 100 === 0 ? 0 : 2);
+}
+
+function formatAtomicUnits(rawAtomic, decimals, displayDecimals) {
+  try {
+    const raw = BigInt(String(rawAtomic || '0'));
+    const base = 10n ** BigInt(decimals);
+    const whole = raw / base;
+    const frac = raw % base;
+    const fracStr = frac.toString().padStart(decimals, '0').slice(0, displayDecimals).padEnd(displayDecimals, '0');
+    return `${whole.toLocaleString('en-US')}.${fracStr}`;
+  } catch {
+    return (Number(rawAtomic || 0) / 10 ** decimals).toFixed(displayDecimals);
+  }
 }
 
 function fmtCompactUsd(val) {
@@ -181,16 +244,19 @@ function renderAssetIconHtml(symbol, imageUrl, borderColor) {
   const safeSym = escHtml(symbol);
   const initials = safeSym.slice(0, 3);
   const ringStyle = borderColor ? `style="border-color:${escHtml(borderColor)}"` : '';
-  if (!imageUrl) {
+  const safeImg = sanitizeHttpsUrl(imageUrl);
+  if (!safeImg) {
     return `<span class="asset-icon-wrap" ${ringStyle}><span class="asset-fallback">${initials}</span></span>`;
   }
-  return `<span class="asset-icon-wrap" ${ringStyle}><img class="asset-icon" src="${escHtml(imageUrl)}" alt="${safeSym}" loading="lazy" onerror="this.remove();this.parentElement.innerHTML='<span class=\\'asset-fallback\\'>${initials}</span>'" /></span>`;
+  return `<span class="asset-icon-wrap" ${ringStyle}><img class="asset-icon" src="${escHtml(safeImg)}" alt="${safeSym}" loading="lazy" data-asset-img="1" /><span class="asset-fallback">${initials}</span></span>`;
 }
 
 function buildCardUrl() {
+  const activeAmount = state.verdict?.amountUsd ?? state.amountUsd;
+  const activeMandate = state.verdict?.mandate?.id ?? state.mandate;
   const qs = new URLSearchParams({
-    amountUsd: String(state.amountUsd),
-    mandate: state.mandate
+    amountUsd: String(activeAmount),
+    mandate: activeMandate
   });
   return `/api/card.svg?${qs}`;
 }
@@ -204,7 +270,11 @@ function simulateAllocationAtAmount(v, testAmountUsd) {
   for (const s of baseSegs) {
     const eligible = v.candidateAudit
       .filter((c) => c.pillarId === s.id && c.gates.spread && c.gates.security && (c.topPoolLiquidityUsd || 0) >= 250_000)
-      .sort((a, b) => b.topPoolLiquidityUsd - a.topPoolLiquidityUsd);
+      .sort(
+        (a, b) =>
+          b.topPoolLiquidityUsd - a.topPoolLiquidityUsd ||
+          Math.abs(a.spreadBps ?? 9999) - Math.abs(b.spreadBps ?? 9999)
+      );
     capCentsByPillar[s.id] =
       eligible.length > 0 ? Math.floor((eligible[0].topPoolLiquidityUsd * 200) / 100) : 0;
   }
@@ -303,7 +373,7 @@ function renderSteppedCapacityChart(v) {
   const chartH = H - padT - padB;
   const binW = chartW / binCount;
   const isRealCap = state.chartMode === 'real';
-  const maxHardCapUsd = Math.max(10_000, bins[0]?.maxCapUsd || 176_000);
+  const maxHardCapUsd = bins[0]?.maxCapUsd ?? 0;
   const scaleMaxUsd = 300_000;
 
   const stackOrder = [
@@ -348,7 +418,7 @@ function renderSteppedCapacityChart(v) {
     })
     .join('');
 
-  const ceilingLineSvg = isRealCap && maxHardCapUsd < scaleMaxUsd
+  const ceilingLineSvg = isRealCap && maxHardCapUsd > 0 && maxHardCapUsd < scaleMaxUsd
     ? (() => {
         const capH = Math.sqrt(maxHardCapUsd / scaleMaxUsd) * chartH;
         const capY = padT + chartH - capH;
@@ -403,8 +473,8 @@ function renderSteppedCapacityChart(v) {
 function renderPillarStackedChart(v) {
   const host = document.getElementById('pillar-stacked-chart');
   if (!host) return;
-  const w = 440;
-  const barW = 440;
+  const w = 480;
+  const barW = 480;
   let offset = 0;
 
   const segs = v.allocations
@@ -420,11 +490,12 @@ function renderPillarStackedChart(v) {
   const legend = v.allocations
     .map((a, idx) => {
       const y = 42 + idx * 23;
+      const compactLabel = a.pillarId === 'usdc_fallback' ? 'USDC Overflow Reserve' : a.pillarLabel;
       return `
       <rect x="0" y="${y - 9}" width="9" height="9" rx="2" fill="${escHtml(a.pillarColor)}"/>
       <text x="16" y="${y}" fill="#ffffff" font-size="12" font-weight="700" font-family="JetBrains Mono,monospace">${escHtml(a.symbol)}</text>
-      <text x="86" y="${y}" fill="#8b929e" font-size="11.5" font-family="JetBrains Mono,monospace">${escHtml(a.pillarLabel)}</text>
-      <text x="332" y="${y}" text-anchor="end" fill="#ffffff" font-size="11.5" font-family="JetBrains Mono,monospace">${fmtUsd(a.allocationUsd)}</text>
+      <text x="80" y="${y}" fill="#8b929e" font-size="11.5" font-family="JetBrains Mono,monospace">${escHtml(compactLabel)}</text>
+      <text x="386" y="${y}" text-anchor="end" fill="#ffffff" font-size="11.5" font-family="JetBrains Mono,monospace">${fmtUsd(a.allocationUsd)}</text>
       <text x="${w}" y="${y}" text-anchor="end" fill="#14F195" font-size="11.5" font-weight="600" font-family="JetBrains Mono,monospace">${(a.weightBps / 100).toFixed(2)}%</text>`;
     })
     .join('');
@@ -468,11 +539,12 @@ function renderPoolDepthChart(v) {
     })
     .join('');
 
+  const floorLabelX = Math.min(width - 72, minFloorX + 4);
   host.innerHTML = `
   <svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Solana Pool Depth Chart">
     ${rowsSvg}
     <line x1="${minFloorX.toFixed(1)}" y1="4" x2="${minFloorX.toFixed(1)}" y2="${height - 14}" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3,3"/>
-    <text x="${minFloorX.toFixed(1)}" dx="4" y="${height - 2}" fill="#ef4444" font-size="9.5" font-family="JetBrains Mono,monospace">$250K Floor</text>
+    <text x="${floorLabelX.toFixed(1)}" y="${height - 2}" fill="#ef4444" font-size="9.5" font-family="JetBrains Mono,monospace">$250K Floor</text>
   </svg>`;
 }
 
@@ -534,10 +606,11 @@ function renderVerdict(v) {
   const dot = document.getElementById('mcpStatusDot');
   const statusText = document.getElementById('mcpStatusText');
   dot.className = 'status-dot';
-  statusText.textContent =
-    v.dataSource.source === 'coingecko-mcp'
-      ? `COINGECKO MCP LIVE${v.dataSource.cached ? ` (${v.dataSource.cacheAgeSec}S CACHE)` : ''}`
-      : 'COINGECKO PRO FALLBACK';
+  const isMcpLive = v.dataSource.source === 'coingecko-mcp' || v.dataSource.source === 'coingecko-pro-mcp';
+  const mcpLabel = v.dataSource.source === 'coingecko-pro-mcp' ? 'COINGECKO PRO MCP LIVE' : 'COINGECKO MCP LIVE';
+  statusText.textContent = isMcpLive
+    ? `${mcpLabel}${v.dataSource.cached ? ` (${v.dataSource.cacheAgeSec}S CACHE)` : ''}`
+    : 'COINGECKO PRO FALLBACK';
 
   document.getElementById('updated-at').textContent = `AS OF ${new Date(v.asOfTs).toLocaleTimeString()}`;
   document.getElementById('btn-open-svg').href = buildCardUrl();
@@ -548,11 +621,12 @@ function renderVerdict(v) {
     v.status === 'APPROVED_FULL' ? 'full' : v.status === 'FAIL_CLOSED_USDC' ? 'fail' : 'redist'
   }`;
 
-  document.getElementById('heroAmount').textContent = fmtUsd(v.amountUsd, 0);
+  document.getElementById('heroAmount').textContent = fmtExactHeroUsd(v.amountUsd);
   document.getElementById('heroSubCaption').textContent = `Mandate: ${v.mandate.label} · SHA-256 ${v.proof.hash.slice(0, 16)}...`;
 
   document.getElementById('kpiPoolDepth').textContent = fmtCompactUsd(v.summary.totalTrackedPoolLiquidityUsd);
-  document.getElementById('kpiWeightedSpread').textContent = fmtBpsPct(v.summary.weightedSpreadBps, true);
+  const absSpread = v.summary.weightedAbsSpreadBps ?? Math.abs(v.summary.weightedSpreadBps || 0);
+  document.getElementById('kpiWeightedSpread').textContent = fmtBpsPct(absSpread, false);
   document.getElementById('kpiMaxImpact').textContent = `${fmtBpsPct(v.summary.maxImpactBps)} / 2.00%`;
 
   const citeBadges = v.mcpTrace
@@ -688,9 +762,14 @@ function renderVerdict(v) {
 }
 
 let activeOracleAbortController = null;
+let activeQuotesAbortController = null;
 
 async function runOracle() {
   if (activeOracleAbortController) activeOracleAbortController.abort();
+  if (activeQuotesAbortController) {
+    activeQuotesAbortController.abort();
+    activeQuotesAbortController = null;
+  }
   const controller = new AbortController();
   activeOracleAbortController = controller;
 
@@ -713,6 +792,7 @@ async function runOracle() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     if (activeOracleAbortController === controller) {
+      syncControlsAndUrl();
       renderVerdict(data);
     }
   } catch (err) {
@@ -745,8 +825,9 @@ function updateWalletUi() {
   connectBtn.hidden = true;
   box.hidden = false;
   addrText.textContent = `${pk.slice(0, 4)}...${pk.slice(-4)}`;
-  if (state.wallet.icon) {
-    iconEl.src = state.wallet.icon;
+  const safeWalletIcon = sanitizeWalletIconUrl(state.wallet.icon);
+  if (safeWalletIcon) {
+    iconEl.src = safeWalletIcon;
     iconEl.hidden = false;
   } else {
     iconEl.hidden = true;
@@ -778,7 +859,7 @@ function openWalletModal() {
         (w, idx) => `
       <button class="wallet-option" data-wallet-idx="${idx}" type="button">
         <span class="wallet-option-left">
-          ${w.icon ? `<img class="wallet-option-icon" src="${escHtml(w.icon)}" alt="" />` : '<span class="wallet-option-icon mono" style="display:inline-flex;align-items:center;justify-content:center;font-size:11px">◎</span>'}
+          ${sanitizeWalletIconUrl(w.icon) ? `<img class="wallet-option-icon" src="${escHtml(sanitizeWalletIconUrl(w.icon))}" alt="" />` : '<span class="wallet-option-icon mono" style="display:inline-flex;align-items:center;justify-content:center;font-size:11px">◎</span>'}
           <span>${escHtml(w.name)}</span>
         </span>
         <span class="wallet-detected-badge">DETECTED</span>
@@ -1009,6 +1090,11 @@ async function signDevnetMemoProof() {
 
 async function fetchJupiterQuotes() {
   if (!state.verdict || state.verdict.status === 'FAIL_CLOSED_USDC') return;
+  if (activeQuotesAbortController) activeQuotesAbortController.abort();
+  const controller = new AbortController();
+  activeQuotesAbortController = controller;
+  const targetVerdictHash = state.verdict.proof.hash;
+
   const btn = document.getElementById('fetchQuotesBtn');
   const listEl = document.getElementById('jupiterQuotesList');
   btn.disabled = true;
@@ -1026,11 +1112,15 @@ async function fetchJupiterQuotes() {
           amountUsd: String(alloc.allocationUsd),
           slippageBps: '50'
         });
-        const res = await fetch(`/api/jupiter-quote?${qs}`);
+        const res = await fetch(`/api/jupiter-quote?${qs}`, { signal: controller.signal });
         const data = await res.json();
         return { alloc, isHold: false, ok: res.ok, data };
       })
     );
+
+    if (activeQuotesAbortController !== controller || state.verdict?.proof?.hash !== targetVerdictHash) {
+      return;
+    }
 
     listEl.innerHTML = results
       .map(({ alloc, isHold, ok, data }) => {
@@ -1061,27 +1151,33 @@ async function fetchJupiterQuotes() {
             <a class="btn btn-xs" href="https://jup.ag/swap/USDC-${encodeURIComponent(alloc.mint)}" target="_blank" rel="noopener noreferrer">Open Jup ↗</a>
           </div>`;
         }
-        const outTokens = (Number(data.outAmount) / 10 ** alloc.decimals).toFixed(alloc.decimals >= 8 ? 5 : 4);
+        const outTokens = formatAtomicUnits(data.outAmount, alloc.decimals, alloc.decimals >= 8 ? 5 : 4);
         const dexes = [...new Set((data.routePlan || []).map((r) => r.dex))].join(' → ') || 'Jupiter Route';
-        const impactPct = (Number(data.priceImpactPct || 0) * 100).toFixed(3);
+        const impactPct = Number(data.priceImpactPct || 0).toFixed(3);
+        const swapUrl = sanitizeHttpsUrl(data.jupiterSwapUrl) || `https://jup.ag/swap/USDC-${encodeURIComponent(alloc.mint)}`;
         return `
         <div class="quote-row">
           <div class="quote-left">
             ${icon}
             <div>
               <div class="mono"><strong>${fmtUsd(alloc.allocationUsd)} → ${escHtml(outTokens)} ${escHtml(alloc.symbol)}</strong></div>
-              <div class="muted mono tiny">${escHtml(dexes)} · Impact ${escHtml(impactPct)}%</div>
+              <div class="muted mono tiny">${escHtml(dexes)} · Impact ${escHtml(impactPct)}% · Slip ≤ 0.50%</div>
             </div>
           </div>
-          <a class="btn btn-xs" href="${escHtml(data.jupiterSwapUrl)}" target="_blank" rel="noopener noreferrer">Swap on Jup ↗</a>
+          <a class="btn btn-xs" href="${escHtml(swapUrl)}" target="_blank" rel="noopener noreferrer">Swap on Jup ↗</a>
         </div>`;
       })
       .join('');
   } catch (err) {
-    listEl.innerHTML = `<div class="empty-cell neg mono">${escHtml(err.message)}</div>`;
+    if (err?.name === 'AbortError') return;
+    if (activeQuotesAbortController === controller) {
+      listEl.innerHTML = `<div class="empty-cell neg mono">${escHtml(err.message)}</div>`;
+    }
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Fetch Live Jupiter Mainnet Routes';
+    if (activeQuotesAbortController === controller) {
+      btn.disabled = state.verdict?.status === 'FAIL_CLOSED_USDC';
+      btn.textContent = 'Fetch Live Jupiter Mainnet Routes';
+    }
   }
 }
 
@@ -1144,7 +1240,7 @@ function openMediaModal() {
   const modal = document.getElementById('card-modal');
   document.getElementById('modal-img').src = buildCardUrl();
   document.getElementById('modal-title').textContent =
-    `${state.verdict.mandate.label} · ${fmtUsd(state.verdict.amountUsd, 0)} (${state.verdict.status})`;
+    `${state.verdict.mandate.label} · ${fmtExactHeroUsd(state.verdict.amountUsd)} (${state.verdict.status})`;
   const copyBtn = document.getElementById('modal-copy-png');
   copyBtn.textContent = '1. Copy PNG Image';
   modal.hidden = false;
@@ -1164,8 +1260,9 @@ document.querySelectorAll('[data-amount]').forEach((btn) => {
     btn.classList.add('active');
     document.getElementById('amountInput').value = btn.dataset.amount;
     state.amountUsd = Number(btn.dataset.amount);
+    syncControlsAndUrl();
     updateAgentCommands();
-runOracle();
+    runOracle();
   });
 });
 
@@ -1181,8 +1278,9 @@ document.getElementById('amountInput').addEventListener('input', (e) => {
 document.getElementById('amountInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
+    syncControlsAndUrl();
     updateAgentCommands();
-runOracle();
+    runOracle();
   }
 });
 
@@ -1191,8 +1289,9 @@ document.querySelectorAll('[data-mandate]').forEach((btn) => {
     document.querySelectorAll('[data-mandate]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.mandate = btn.dataset.mandate;
+    syncControlsAndUrl();
     updateAgentCommands();
-runOracle();
+    runOracle();
   });
 });
 
@@ -1211,6 +1310,7 @@ document.querySelectorAll('[data-chart-mode]').forEach((btn) => {
     document.querySelectorAll('[data-chart-mode]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.chartMode = btn.dataset.chartMode;
+    syncControlsAndUrl();
     if (state.verdict) renderSteppedCapacityChart(state.verdict);
   });
 });
@@ -1222,8 +1322,9 @@ document.getElementById('waffle-chart').addEventListener('click', (e) => {
   document.getElementById('amountInput').value = amt;
   document.querySelectorAll('[data-amount]').forEach((b) => b.classList.remove('active'));
   state.amountUsd = amt;
+  syncControlsAndUrl();
   updateAgentCommands();
-runOracle();
+  runOracle();
 });
 
 document.getElementById('runOracleBtn').addEventListener('click', runOracle);
@@ -1344,7 +1445,6 @@ document.getElementById('copySkillCmdBtn')?.addEventListener('click', async () =
 document.getElementById('testLocalMcpBtn')?.addEventListener('click', testLocalMcpServer);
 
 document.getElementById('btn-share-x').addEventListener('click', openMediaModal);
-document.getElementById('btn-copy-embed')?.addEventListener('click', copyEmbed);
 document.getElementById('modal-close').addEventListener('click', () => {
   document.getElementById('card-modal').hidden = true;
 });
@@ -1378,5 +1478,30 @@ document.getElementById('modal-open-x').addEventListener('click', () => {
 document.getElementById('modal-download-png').addEventListener('click', downloadPng);
 document.getElementById('modal-copy-embed').addEventListener('click', copyEmbed);
 
+function syncControlsAndUrl() {
+  const amtInput = document.getElementById('amountInput');
+  if (amtInput && Number(amtInput.value) !== state.amountUsd) {
+    amtInput.value = String(state.amountUsd);
+  }
+  document.querySelectorAll('[data-amount]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.amount) === state.amountUsd);
+  });
+  document.querySelectorAll('[data-mandate]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mandate === state.mandate);
+  });
+  document.querySelectorAll('[data-chart-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.chartMode === state.chartMode);
+  });
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('amount', String(state.amountUsd));
+    url.searchParams.set('mandate', state.mandate);
+    if (state.chartMode === 'real') url.searchParams.set('chart', 'real');
+    else url.searchParams.delete('chart');
+    window.history.replaceState(null, '', url.toString());
+  } catch {}
+}
+
+syncControlsAndUrl();
 updateAgentCommands();
 runOracle();

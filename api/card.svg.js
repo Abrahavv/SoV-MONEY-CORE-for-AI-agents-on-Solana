@@ -26,11 +26,14 @@ export default async function handler(req, res) {
 
     res.statusCode = 200;
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=60');
     res.end(req.method === 'HEAD' ? undefined : svg);
   } catch (err) {
-    res.statusCode = 400;
+    const isClientErr = err?.statusCode === 400;
+    res.statusCode = isClientErr ? 400 : 502;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({ error: err.message || 'Card generation failed' }));
+    const msg = isClientErr ? err.message : 'Upstream market feed temporarily unavailable';
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: msg }));
   }
 }

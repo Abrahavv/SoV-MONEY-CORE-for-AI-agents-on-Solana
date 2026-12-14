@@ -1,5 +1,14 @@
 {
   "name": "sov-money-core-agents",
+  "version": "1.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/verify.mjs",
+    "agent": "node agent/treasury-agent.mjs"
+  }
 }

@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=6" />
+  <link rel="stylesheet" href="/style.css?v=7" />
 </head>
 <body>
   <div class="shell">
@@ -144,7 +144,7 @@
               <span class="kpi-val mono accent-green" id="kpiPoolDepth">--</span>
             </div>
             <div class="kpi-card">
-              <span class="eyebrow">WEIGHTED DEX VS SPOT SPREAD</span>
+              <span class="eyebrow">MEAN ABS DEX VS SPOT SPREAD</span>
               <span class="kpi-val mono accent-blue" id="kpiWeightedSpread">--</span>
             </div>
             <div class="kpi-card">
@@ -295,7 +295,7 @@
           <div>
             <span class="eyebrow">COMPLETE DETERMINISTIC AUDIT MATRIX</span>
             <h2 class="section-title">All 8 Solana Hard-Money Candidates (3 Safety Gates)</h2>
-            <p class="section-sub">Every candidate across Coinbase, Wormhole, Tether, Ondo &amp; xStocks evaluated live against Gate 1 (Liquidity), Gate 2 (Spread), and Gate 3 (Security/Volume).</p>
+            <p class="section-sub">Every candidate across Coinbase, Wormhole, Tether, Ondo &amp; xStocks evaluated live against Gate 1 (Liquidity), Gate 2 (Spread), and Gate 3 (Onchain Verification &amp; Reserve Integrity).</p>
           </div>
           <div class="pillar-legend">
             <span><i class="swatch" style="background:#F7931A"></i>Bitcoin</span>
@@ -317,7 +317,7 @@
                 <th class="num">Primary Pool</th>
                 <th>G1 Liq</th>
                 <th>G2 Spread</th>
-                <th>G3 Sec</th>
+                <th>G3 Verify</th>
                 <th>Gate Verdict</th>
               </tr>
             </thead>
@@ -509,6 +509,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=5"></script>
+  <script type="module" src="/app.js?v=7"></script>
 </body>
 </html>
