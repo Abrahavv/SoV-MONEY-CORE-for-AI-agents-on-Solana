@@ -15,7 +15,7 @@
       ]
     },
     {
-      "source": "/api/(run|mcp|jupiter-quote)",
+      "source": "/api/(run|mcp|jupiter-quote|jupiter-swap)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store" }
       ]

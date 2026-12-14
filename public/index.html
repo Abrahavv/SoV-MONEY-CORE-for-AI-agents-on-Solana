@@ -277,7 +277,7 @@
 
           <div id="tabMainnet" class="tab-panel" hidden>
             <p class="panel-desc">
-              Live Mainnet swap quotes via allowlisted Jupiter Quote API (`USDC → Approved Hard-Money SPL Mints`).
+              Server-guarded Mainnet swap quotes &amp; direct <code>VersionedTransaction</code> wallet signing via Jupiter Swap API (`USDC → Approved Hard-Money SPL Mints`).
             </p>
             <button class="btn btn-primary full-width" id="fetchQuotesBtn" type="button" disabled>
               Fetch Live Jupiter Mainnet Routes
@@ -352,6 +352,7 @@
             <span class="pill">Tool 1: evaluate_hard_money_allocation</span>
             <span class="pill">Tool 2: audit_solana_sov_candidates</span>
             <span class="pill">Tool 3: quote_solana_execution</span>
+            <span class="pill">Tool 4: build_solana_swap_transaction</span>
           </div>
           <div class="action-row-split">
             <button class="btn btn-primary" id="copyMcpCmdBtn" type="button">Copy MCP Command</button>
@@ -509,6 +510,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=7"></script>
+  <script type="module" src="/app.js?v=8"></script>
 </body>
 </html>

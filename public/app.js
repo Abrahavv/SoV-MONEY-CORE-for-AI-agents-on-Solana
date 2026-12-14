@@ -1,5 +1,6 @@
 const MEMO_PROGRAM_ID = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 const DEVNET_RPC = 'https://api.devnet.solana.com';
+const MAINNET_RPC = 'https://api.mainnet-beta.solana.com';
 
 const PILLAR_COLORS = {
   btc: '#F7931A',
@@ -1164,10 +1165,24 @@ async function fetchJupiterQuotes() {
               <div class="muted mono tiny">${escHtml(dexes)} · Impact ${escHtml(impactPct)}% · Slip ≤ 0.50%</div>
             </div>
           </div>
-          <a class="btn btn-xs" href="${escHtml(swapUrl)}" target="_blank" rel="noopener noreferrer">Swap on Jup ↗</a>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-xs btn-primary" type="button" data-sign-swap-mint="${escHtml(alloc.mint)}" data-sign-swap-sym="${escHtml(alloc.symbol)}" data-sign-swap-usd="${escHtml(alloc.allocationUsd)}">Sign Swap Tx</button>
+            <a class="btn btn-xs" href="${escHtml(swapUrl)}" target="_blank" rel="noopener noreferrer">Jup UI ↗</a>
+          </div>
         </div>`;
       })
       .join('');
+
+    listEl.querySelectorAll('[data-sign-swap-mint]').forEach((swapBtn) => {
+      swapBtn.addEventListener('click', () => {
+        signMainnetJupiterSwap(
+          swapBtn.dataset.signSwapMint,
+          swapBtn.dataset.signSwapSym,
+          Number(swapBtn.dataset.signSwapUsd),
+          swapBtn
+        );
+      });
+    });
   } catch (err) {
     if (err?.name === 'AbortError') return;
     if (activeQuotesAbortController === controller) {
@@ -1178,6 +1193,87 @@ async function fetchJupiterQuotes() {
       btn.disabled = state.verdict?.status === 'FAIL_CLOSED_USDC';
       btn.textContent = 'Fetch Live Jupiter Mainnet Routes';
     }
+  }
+}
+
+async function signMainnetJupiterSwap(outputMint, symbol, amountUsd, btnEl) {
+  if (!state.wallet) {
+    openWalletModal();
+    showToast(`Connect a Solana wallet to sign the ${symbol} Mainnet swap`);
+    return;
+  }
+  showError('');
+  const origLabel = btnEl.textContent;
+  btnEl.disabled = true;
+  btnEl.textContent = 'Building Tx...';
+
+  try {
+    const res = await fetch('/api/jupiter-swap', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        outputMint,
+        amountUsd,
+        userPublicKey: state.wallet.pubkey,
+        slippageBps: 50
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+    const rawBytes = Uint8Array.from(atob(data.swapTransactionBase64), (c) => c.charCodeAt(0));
+    btnEl.textContent = 'Awaiting Wallet...';
+    let signature;
+
+    if (state.wallet.kind === 'standard') {
+      const sw = state.wallet.standardWallet;
+      const acct = state.wallet.standardAccount;
+      const signSendFeat = sw.features['solana:signAndSendTransaction'];
+      const signTxFeat = sw.features['solana:signTransaction'];
+
+      if (signSendFeat && typeof signSendFeat.signAndSendTransaction === 'function') {
+        const [sentOut] = await signSendFeat.signAndSendTransaction({
+          transaction: rawBytes,
+          account: acct,
+          chain: 'solana:mainnet'
+        });
+        signature = typeof sentOut.signature === 'string' ? sentOut.signature : encodeBase58(sentOut.signature);
+      } else if (signTxFeat && typeof signTxFeat.signTransaction === 'function') {
+        const [signedOut] = await signTxFeat.signTransaction({
+          transaction: rawBytes,
+          account: acct
+        });
+        btnEl.textContent = 'Broadcasting...';
+        const web3 = await import('https://esm.sh/@solana/web3.js@1.95.8');
+        const conn = new web3.Connection(MAINNET_RPC, 'confirmed');
+        signature = await conn.sendRawTransaction(signedOut.signedTransaction);
+      } else {
+        throw new Error(`${sw.name} does not support Mainnet transaction signing`);
+      }
+    } else {
+      const web3 = await import('https://esm.sh/@solana/web3.js@1.95.8');
+      const vtx = web3.VersionedTransaction.deserialize(rawBytes);
+      const provider = state.wallet.legacyProvider;
+      if (typeof provider.signAndSendTransaction === 'function') {
+        const resp = await provider.signAndSendTransaction(vtx);
+        signature = typeof resp === 'string' ? resp : resp.signature;
+      } else if (typeof provider.signTransaction === 'function') {
+        const signed = await provider.signTransaction(vtx);
+        btnEl.textContent = 'Broadcasting...';
+        const conn = new web3.Connection(MAINNET_RPC, 'confirmed');
+        signature = await conn.sendRawTransaction(signed.serialize());
+      } else {
+        throw new Error('Connected wallet does not support VersionedTransaction signing');
+      }
+    }
+
+    showToast(`Mainnet ${symbol} swap broadcast!`);
+    window.open(`https://solscan.io/tx/${encodeURIComponent(signature)}`, '_blank', 'noopener,noreferrer');
+  } catch (err) {
+    showError(`Jupiter Mainnet Swap (${symbol}): ${err.message}`);
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = origLabel;
   }
 }
 

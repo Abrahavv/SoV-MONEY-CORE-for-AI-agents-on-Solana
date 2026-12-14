@@ -7,6 +7,7 @@ function parseArgs(argv) {
     amountUsd: 100_000,
     mandate: 'balanced',
     mcpUrl: process.env.SOV_MCP_URL || '',
+    vaultPubkey: process.env.SOV_VAULT_PUBKEY || 'Vote111111111111111111111111111111111111111',
     jsonOnly: false
   };
   for (let i = 0; i < argv.length; i++) {
@@ -17,6 +18,8 @@ function parseArgs(argv) {
       opts.mandate = String(argv[++i]).trim();
     } else if (a === '--mcp-url' && argv[i + 1]) {
       opts.mcpUrl = String(argv[++i]).trim();
+    } else if (a === '--vault' && argv[i + 1]) {
+      opts.vaultPubkey = String(argv[++i]).trim();
     } else if (a === '--json') {
       opts.jsonOnly = true;
     }
@@ -130,7 +133,8 @@ async function main() {
     for (const reqTool of [
       'audit_solana_sov_candidates',
       'evaluate_hard_money_allocation',
-      'quote_solana_execution'
+      'quote_solana_execution',
+      'build_solana_swap_transaction'
     ]) {
       assert.ok(toolNames.has(reqTool), `Missing required MCP tool: ${reqTool}`);
     }
@@ -223,13 +227,33 @@ async function main() {
           q.priceImpactBps <= 200,
           `Execution halted: ${leg.symbol} Jupiter impact ${q.priceImpactPct}% exceeds 2.00% cap`
         );
+
+        let txBytesLength = null;
+        if (executionPlan.filter((x) => x.txBytesLength).length === 0) {
+          const txCall = await rpcCall(mcpUrl, rpcId++, 'tools/call', {
+            name: 'build_solana_swap_transaction',
+            arguments: {
+              outputMint: leg.mint,
+              amountUsd: leg.allocationUsd,
+              userPublicKey: opts.vaultPubkey,
+              slippageBps: 50
+            }
+          });
+          if (!txCall.isError) {
+            const txObj = JSON.parse(txCall.content[0].text);
+            txBytesLength = Buffer.from(txObj.swapTransactionBase64 || '', 'base64').length;
+            assert.ok(txBytesLength > 200, 'Expected valid serialized Solana VersionedTransaction');
+          }
+        }
+
         executionPlan.push({
           symbol: leg.symbol,
           mint: leg.mint,
           weightBps: leg.weightBps,
           allocationUsd: leg.allocationUsd,
           estimatedOutput: `${formatAtomic(q.outAmount, leg.decimals)} ${leg.symbol}`,
-          action: 'READY_FOR_SIGNING',
+          action: txBytesLength ? `VERSIONED_TX_BUILT (${txBytesLength}B)` : 'READY_FOR_SIGNING',
+          txBytesLength,
           route: (q.routePlan || []).map((r) => r.dex).join(' -> ') || 'Jupiter Mainnet',
           priceImpactPct: q.priceImpactPct,
           priceImpactBps: q.priceImpactBps,

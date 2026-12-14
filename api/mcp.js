@@ -1,5 +1,5 @@
 import { evaluateSoV, validateExecutionGuard } from '../lib/sovOracle.mjs';
-import { fetchJupiterQuote } from '../lib/jupiter.mjs';
+import { buildJupiterSwapTransaction, fetchJupiterQuote } from '../lib/jupiter.mjs';
 
 const SERVER_INFO = {
   name: 'sov-money-core',
@@ -75,6 +75,38 @@ const TOOLS = [
         }
       },
       required: ['outputMint', 'amountUsd']
+    },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: 'build_solana_swap_transaction',
+    description:
+      'Enforces the 3 fail-closed SoV safety gates and <= 2.00% primary pool cap server-side, then builds an unsigned base64 Solana Mainnet VersionedTransaction via Jupiter Swap API (USDC -> approved Hard-Money SPL mint) ready for wallet or multisig signing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        outputMint: {
+          type: 'string',
+          description: 'Allowlisted Solana SPL mint address (cbBTC, WBTC, XAUt0, GLDx, USDY, SGOVx, SPYx, or NVDAx).'
+        },
+        amountUsd: {
+          type: 'number',
+          description: 'USDC amount in USD to swap ($1 to $10,000,000, subject to <= 2.00% primary pool cap).',
+          minimum: 1,
+          maximum: 10000000
+        },
+        userPublicKey: {
+          type: 'string',
+          description: 'Base58 Solana public key of the signing wallet or treasury vault.'
+        },
+        slippageBps: {
+          type: 'number',
+          description: 'Max slippage in basis points (10 to 300, default 50).',
+          minimum: 10,
+          maximum: 300
+        }
+      },
+      required: ['outputMint', 'amountUsd', 'userPublicKey']
     },
     annotations: { readOnlyHint: true }
   }
@@ -212,6 +244,33 @@ async function handleRpcMessage(msg) {
           id,
           result: {
             content: [{ type: 'text', text: JSON.stringify(quote, null, 2) }]
+          }
+        };
+      }
+
+      if (toolName === 'build_solana_swap_transaction') {
+        const outputMint = String(args.outputMint || '').trim();
+        const amountUsd = Number(args.amountUsd);
+        const userPublicKey = String(args.userPublicKey || '').trim();
+        const rawSlippage = args.slippageBps !== undefined ? Number(args.slippageBps) : 50;
+        if (!Number.isFinite(rawSlippage) || rawSlippage < 10 || rawSlippage > 300) {
+          throw new Error('slippageBps must be between 10 and 300');
+        }
+        const slippageBps = Math.round(rawSlippage);
+
+        await validateExecutionGuard({ outputMint, amountUsd });
+
+        const txPayload = await buildJupiterSwapTransaction({
+          outputMint,
+          amountAtomic: Math.round(amountUsd * 1_000_000),
+          slippageBps,
+          userPublicKey
+        });
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(txPayload, null, 2) }]
           }
         };
       }
