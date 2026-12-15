@@ -165,7 +165,7 @@ flowchart LR
   - `client.onchain.networks.tokens.multi.getAddresses(mints, { network: 'solana', include: 'top_pools' })` for Solana SPL DEX prices, verified `coingecko_coin_id` mappings, token icons (`image_url`), 24h volumes, total reserves, and `top_pools` (`8` mints per batch, within the `30`-address limit).
   - `client.coins.marketChart.get(id, { vs_currency: 'usd', days: '4' })` during NYSE weekend closures to anchor NYSE-backed xStocks to Friday's `≤ 21:00 UTC` session close.
   - `normalizeOnchainTokens` prefers direct `USDC`/`USDT` pools `≥ $250K` over cross-asset peg pools (`cbBTC / WBTC`, `XAUt0 / GLDx`) and inverts `price_change_percentage.h24` whenever the audited token is `quote_token` in a USD pair.
-- **Bounded FIFO Cache (`32` entries, `60s` TTL), Singleflight Coalescing & `Retry-After` Backoff:** Concurrent requests share one in-flight promise, preventing memory growth and rate-limit stampedes.
+- **Bounded LRU Cache (`32` entries, `60s` TTL), Singleflight Coalescing & Exponential `Retry-After` Backoff:** Concurrent requests share one in-flight promise, preventing memory growth and rate-limit stampedes, with serverless-safe 4.5s per-request timeouts and EST/EDT + NYSE holiday awareness.
 
 ---
 
@@ -201,7 +201,8 @@ flowchart LR
 ```text
 SoV-Money Core Agents/
 ├── package.json             # Zero-dependency Node >=18 ESM manifest (npm start / test / agent)
-├── server.mjs               # Zero-dependency Node 18+ static server + API router + security headers
+├── LICENSE                  # Apache-2.0 License
+├── server.mjs               # Zero-dependency Node 18+ static server + API router + CSP & security headers
 ├── vercel.json              # Vercel rewrites (/api/card.svg, /skill/SKILL.md) + security headers
 ├── .env.example             # Server-only COINGECKO_API_KEY template (0 client exposure)
 ├── agent/
@@ -226,8 +227,9 @@ SoV-Money Core Agents/
 └── public/
     ├── index.html           # Web console + Open Graph tags + Wallet & Proof Card modals
     ├── style.css            # Obsidian dark tokens (#07080a) + responsive mobile grid
-    ├── app.js               # Pure SVG charts, URL state sync, BigInt u64 math, Mainnet swap & Memo signing
-    └── SKILL.md             # Static mirror of skill/SKILL.md (byte-for-byte parity enforced by tests)
+    ├── app.js               # Pure SVG charts, URL state sync, BigInt u64 math, confirmed Mainnet swap & Memo signing
+    ├── SKILL.md             # Static mirror of skill/SKILL.md (byte-for-byte parity enforced by tests)
+    └── *.svg / *.png        # CoinGecko, Solana, X & TargetsFi static brand assets
 ```
 
 ---

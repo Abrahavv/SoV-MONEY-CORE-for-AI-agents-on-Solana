@@ -6,6 +6,7 @@ import { PILLARS, MANDATES, USDC_MINT, evaluateSoV } from '../lib/sovOracle.mjs'
 import {
   extractLastNyseSessionCloseUsd,
   isNyseWeekendClosureUtc,
+  isValidSolanaAddress,
   normalizeOnchainTokens
 } from '../lib/mcpClient.mjs';
 
@@ -18,9 +19,11 @@ const allCandidates = PILLARS.flatMap((p) => p.candidates);
 assert.equal(PILLARS.length, 4, 'Must define exactly 4 Hard-Money pillars');
 assert.equal(allCandidates.length, 8, 'Must define 8 verified Solana SPL candidates');
 for (const c of allCandidates) {
-  assert.ok(c.mint && c.mint.length >= 32, `Invalid mint for ${c.symbol}`);
+  assert.ok(isValidSolanaAddress(c.mint), `Invalid 32-byte Base58 mint for ${c.symbol}`);
   assert.ok(c.fallbackIcon?.startsWith('https://coin-images.coingecko.com/'), `Missing official icon for ${c.symbol}`);
 }
+assert.equal(isValidSolanaAddress('z'.repeat(44)), false, 'Must reject >32-byte Base58 string');
+assert.equal(isValidSolanaAddress('invalid-pubkey!'), false, 'Must reject non-Base58 string');
 for (const [id, m] of Object.entries(MANDATES)) {
   const sum = Object.values(m.weightsBps).reduce((a, b) => a + b, 0);
   assert.equal(sum, 10_000, `Mandate ${id} weights must sum to 10,000 bps`);
@@ -37,6 +40,7 @@ const mockOnchain = {
         address: mockMint,
         symbol: 'WBTC',
         name: 'Wrapped BTC',
+        decimals: 8,
         coingecko_coin_id: 'wrapped-btc-wormhole',
         image_url: 'https://coin-images.coingecko.com/coins/images/23004/large/WBTC_wh_small.png',
         price_usd: '50000',
@@ -82,6 +86,7 @@ const mockOnchain = {
   ]
 };
 const normTokens = normalizeOnchainTokens(mockOnchain);
+assert.equal(normTokens[0].decimals, 8, 'Must extract dynamic token decimals from CoinGecko onchain payload');
 assert.equal(normTokens[0].topPool.name, 'USDC / WBTC', 'Must prefer direct USDC pool >= $250K over cross-asset pool');
 assert.equal(normTokens[0].topPool.isQuoteToken, true, 'Must detect audited token as quote_token');
 assert.ok(
@@ -169,16 +174,19 @@ console.log('✓ [3/16] Deterministic Cross-Venue Spread Trap (> ±1.50%) & abs-
 
 // 4. Deterministic Synchronized Weekend CEX+DEX Drift Caught by Friday 21:00 UTC NYSE Close Anchor
 assert.equal(isNyseWeekendClosureUtc(new Date('2026-12-13T15:00:00Z')), true, 'Sunday must be NYSE weekend closure');
-assert.equal(isNyseWeekendClosureUtc(new Date('2026-12-11T21:30:00Z')), true, 'Friday 21:30 UTC must be NYSE weekend closure');
+assert.equal(isNyseWeekendClosureUtc(new Date('2026-12-11T21:30:00Z')), true, 'Friday 21:30 UTC (16:30 EST) must be NYSE weekend closure');
+assert.equal(isNyseWeekendClosureUtc(new Date('2026-07-10T20:15:00Z')), true, 'Friday 20:15 UTC (16:15 EDT summer) must be NYSE weekend closure');
+assert.equal(isNyseWeekendClosureUtc(new Date('2026-07-03T16:00:00Z')), true, 'NYSE Independence Day holiday must be closed');
 assert.equal(isNyseWeekendClosureUtc(new Date('2026-12-10T16:00:00Z')), false, 'Thursday 16:00 UTC is active NYSE session');
 
 const sampleHourlyChart = [
   [Date.parse('2026-12-11T20:00:00Z'), 699.5],
-  [Date.parse('2026-12-11T21:00:00Z'), 700.0], // Friday NYSE 4:00 PM ET closing bell
+  [Date.parse('2026-12-11T21:00:00Z'), 700.0], // Friday NYSE 4:00 PM EST closing bell
   [Date.parse('2026-12-12T14:00:00Z'), 718.0], // Saturday off-hours drift
-  [Date.parse('2026-12-13T15:00:00Z'), 720.0]  // Sunday off-hours drift
+  [Date.parse('2026-12-13T15:00:00Z'), 720.0], // Sunday off-hours drift
+  [Date.parse('2026-12-14T13:00:00Z'), 725.0]  // Monday 08:00 AM EST pre-market (must be ignored!)
 ];
-assert.equal(extractLastNyseSessionCloseUsd(sampleHourlyChart), 700.0, 'Must extract exact Friday <= 21:00 UTC NYSE close');
+assert.equal(extractLastNyseSessionCloseUsd(sampleHourlyChart), 700.0, 'Must ignore Monday pre-market and extract Friday 16:00 ET close');
 
 const synchronizedWeekendDriftSnapshot = {
   ...syntheticVenueSnapshot,
@@ -222,7 +230,17 @@ assert.equal(spyxAudit.venueSpreadBps, 0, 'Venue spread is 0 bps when CEX and DE
 assert.equal(spyxAudit.refAnchorType, 'nyse-friday-21utc-close', 'Must switch anchor to Friday NYSE close on weekend');
 assert.equal(spyxAudit.gates.spread, false, 'Must reject +2.86% synchronized weekend drift vs Friday NYSE close');
 assert.ok(spyxAudit.failures.some((f) => f.includes('vs Friday NYSE close')));
-console.log('✓ [4/16] NYSE Friday 21:00 UTC Close anchor verified (blocks synchronized CEX+DEX weekend RWA drift)');
+
+// Fail-closed test: missing weekend NYSE close anchor must reject NYSE-backed candidates (never fall back to VWAP)
+const missingAnchorVerdict = await evaluateSoV({
+  amountUsd: 10_000,
+  mandate: 'balanced',
+  snapshotOverride: { ...synchronizedWeekendDriftSnapshot, nyseCloseById: {} }
+});
+const spyxMissingAnchor = missingAnchorVerdict.candidateAudit.find((c) => c.symbol === 'SPYx');
+assert.equal(spyxMissingAnchor.gates.spread, false, 'Missing weekend NYSE close anchor must fail-closed');
+assert.ok(spyxMissingAnchor.failures.some((f) => f.includes('MISSING_NYSE_CLOSE_ANCHOR')));
+console.log('✓ [4/16] NYSE EST/EDT + Holiday Close anchor & fail-closed missing-anchor gate verified');
 
 // 5. Deterministic Thin Pool (< $250K), Unverified CoinGecko ID, Zero Volume & 100% USDC Fail-Closed Freeze
 const syntheticFreezeSnapshot = {
@@ -275,8 +293,9 @@ assert.equal(freezeVerdict.allocations[0].weightBps, 10_000);
 assert.equal(freezeVerdict.allocations[0].allocationUsd, 25_432.19);
 console.log('✓ [5/16] Deterministic Thin Pool, Unverified cgId, Zero Volume & 100% USDC Fail-Closed Freeze verified');
 
-// 6. Singleflight Concurrency + Live CoinGecko MCP Evaluation (with burst retry tolerance)
+// 6. Singleflight Concurrency + Live CoinGecko MCP Evaluation
 let liveV1 = null;
+let liveSkipped = false;
 try {
   const [v1, v2] = await Promise.all([
     evaluateSoV({ amountUsd: 5000, mandate: 'balanced' }),
@@ -292,7 +311,8 @@ try {
   console.log(`✓ [6/16] Singleflight & CoinGecko live trace verified (${v1.dataSource.source}, hash=${v1.proof.hash.slice(0, 12)}...)`);
 } catch (liveErr) {
   if (!String(liveErr.message).includes('429')) throw liveErr;
-  console.log('✓ [6/16] Public CoinGecko MCP rate-limited (429 burst); offline deterministic suite active (configure COINGECKO_API_KEY for Pro MCP)');
+  liveSkipped = true;
+  console.log('⚠ [6/16] SKIPPED (CoinGecko MCP returned 429 burst; offline deterministic checks continue)');
 }
 
 // 7. Cent-Exactness ($19.99, $101.37), Water-Filling Ratios & Per-Leg Net Cost Model
@@ -508,6 +528,11 @@ try {
   assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
   assert.equal(rootRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   assert.equal(rootRes.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  assert.ok(rootRes.headers.get('content-security-policy')?.includes("default-src 'self'"), 'HTML must emit CSP header');
+
+  const optCardRes = await fetch(`http://localhost:${PORT}/api/card.svg`, { method: 'OPTIONS' });
+  assert.equal(optCardRes.status, 204);
+  assert.equal(optCardRes.headers.get('access-control-allow-origin'), '*', '/api/card.svg must emit CORS header');
 
   const malformedRes = await fetch(`http://localhost:${PORT}/%E0%A4%A`);
   assert.equal(malformedRes.status, 400);
@@ -605,5 +630,9 @@ assert.equal(
   'skill/SKILL.md and public/SKILL.md must stay byte-for-byte identical'
 );
 console.log('✓ [15/16] Anti-leak scan, zero inline onerror XSS, zero synthetic caps & SKILL.md parity passed');
-console.log('✓ [16/16] Full 16/16 deterministic & live production readiness verified.\n');
-console.log('ALL VERIFICATION CHECKS PASSED.');
+if (liveSkipped) {
+  console.log('⚠ [16/16] 15/16 checks passed (live CoinGecko MCP skipped due to 429).\n');
+} else {
+  console.log('✓ [16/16] Full 16/16 deterministic & live production readiness verified.\n');
+  console.log('ALL VERIFICATION CHECKS PASSED.');
+}

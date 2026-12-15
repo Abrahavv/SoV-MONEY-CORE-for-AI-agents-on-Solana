@@ -277,7 +277,7 @@
 
           <div id="tabMainnet" class="tab-panel" hidden>
             <p class="panel-desc">
-              Server-guarded Mainnet swap quotes &amp; direct <code>VersionedTransaction</code> wallet signing via Jupiter Swap API (`USDC → Approved Hard-Money SPL Mints`).
+              Server-guarded Mainnet swap quotes &amp; direct <code>VersionedTransaction</code> wallet signing via Jupiter Swap API (<code>USDC → Approved Hard-Money SPL Mints</code>).
             </p>
             <button class="btn btn-primary full-width" id="fetchQuotesBtn" type="button" disabled>
               Fetch Live Jupiter Mainnet Routes
@@ -346,7 +346,7 @@
         <div class="agent-tab-body" id="agentTabMcp">
           <div class="code-box">
             <div class="code-label">CONNECT CLAUDE CODE / CURSOR / WINDSURF IN 1 COMMAND (ZERO MATH HALLUCINATIONS)</div>
-            <div class="code-val mono" id="cmdMcpAdd">claude mcp add --transport http sov-money-core http://localhost:3000/api/mcp</div>
+            <div class="code-val mono" id="cmdMcpAdd">claude mcp add --transport http sov-money-core https://sovforagentss.vercel.app/api/mcp</div>
           </div>
           <div class="agent-tools-strip mono tiny">
             <span class="pill">Tool 1: evaluate_hard_money_allocation</span>
@@ -365,7 +365,7 @@
         <div class="agent-tab-body" id="agentTabRest" hidden>
           <div class="code-box">
             <div class="code-label">SOLANA AGENT KIT / ELIZAOS / PYTHON OR TYPESCRIPT TREASURY BOT</div>
-            <div class="code-val mono" id="cmdRestCurl">curl -sX POST http://localhost:3000/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'</div>
+            <div class="code-val mono" id="cmdRestCurl">curl -sX POST https://sovforagentss.vercel.app/api/run -H "Content-Type: application/json" -d '{"amountUsd":5000,"mandate":"balanced"}'</div>
           </div>
           <div class="action-row-split">
             <button class="btn btn-primary" id="copyRestCmdBtn" type="button">Copy cURL Command</button>
@@ -376,7 +376,7 @@
         <div class="agent-tab-body" id="agentTabSkill" hidden>
           <div class="code-box">
             <div class="code-label">PORTABLE AGENT SKILL DIRECTLY OVER OFFICIAL COINGECKO MCP</div>
-            <div class="code-val mono" id="cmdSkillInstall">claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp &amp;&amp; curl -sL http://localhost:3000/skill/SKILL.md -o SKILL.md</div>
+            <div class="code-val mono" id="cmdSkillInstall">claude mcp add --transport http coingecko https://mcp.api.coingecko.com/mcp &amp;&amp; curl -sL https://sovforagentss.vercel.app/skill/SKILL.md -o SKILL.md</div>
           </div>
           <div class="action-row-split">
             <button class="btn btn-primary" id="copySkillCmdBtn" type="button">Copy Skill Setup</button>
@@ -510,6 +510,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=8"></script>
+  <script type="module" src="/app.js?v=9"></script>
 </body>
 </html>

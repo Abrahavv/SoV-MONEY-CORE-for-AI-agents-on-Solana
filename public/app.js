@@ -1,6 +1,99 @@
 const MEMO_PROGRAM_ID = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
-const DEVNET_RPC = 'https://api.devnet.solana.com';
-const MAINNET_RPC = 'https://api.mainnet-beta.solana.com';
+const DEVNET_RPCS = ['https://api.devnet.solana.com'];
+const MAINNET_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
+
+function getRpcList(network) {
+  const base = network === 'devnet' ? DEVNET_RPCS : MAINNET_RPCS;
+  try {
+    const custom = new URLSearchParams(window.location.search).get(network === 'devnet' ? 'devnetRpc' : 'rpc');
+    if (custom && /^https:\/\/[^\s"'<>]+$/i.test(custom.trim())) {
+      return [custom.trim(), ...base];
+    }
+  } catch {}
+  return base;
+}
+
+async function solanaRpcPost(rpcUrls, method, params, timeoutMs = 8000) {
+  let lastErr = new Error(`Solana RPC ${method} failed`);
+  for (const url of rpcUrls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        lastErr = new Error(`RPC HTTP ${res.status}`);
+        continue;
+      }
+      const data = await res.json();
+      if (data.error) {
+        lastErr = new Error(data.error.message || 'RPC error');
+        continue;
+      }
+      return data.result;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e;
+    }
+  }
+  throw lastErr;
+}
+
+async function broadcastSignedBytes(rpcUrls, signedBytes) {
+  let binary = '';
+  for (let i = 0; i < signedBytes.length; i++) binary += String.fromCharCode(signedBytes[i]);
+  const b64 = btoa(binary);
+  return solanaRpcPost(
+    rpcUrls,
+    'sendTransaction',
+    [b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 3 }],
+    12_000
+  );
+}
+
+async function confirmSignatureWithTimeout(rpcUrls, signature, lastValidBlockHeight = null, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs;
+  const maxAttempts = Math.max(1, Math.ceil(timeoutMs / 1500));
+  for (let attempt = 0; attempt < maxAttempts && Date.now() < deadline; attempt++) {
+    try {
+      const statusRes = await solanaRpcPost(
+        rpcUrls,
+        'getSignatureStatuses',
+        [[signature], { searchTransactionHistory: true }],
+        6000
+      );
+      const st = statusRes?.value?.[0];
+      if (st) {
+        if (st.err) {
+          throw new Error(`Transaction failed onchain: ${JSON.stringify(st.err)}`);
+        }
+        if (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized') {
+          return st.confirmationStatus;
+        }
+      }
+      if (lastValidBlockHeight != null) {
+        const curHeight = await solanaRpcPost(rpcUrls, 'getBlockHeight', [{ commitment: 'confirmed' }], 5000);
+        if (Number.isFinite(curHeight) && curHeight > lastValidBlockHeight) {
+          throw new Error(`Transaction blockhash expired (height ${curHeight} > ${lastValidBlockHeight})`);
+        }
+      }
+    } catch (e) {
+      if (String(e.message || '').startsWith('Transaction ')) throw e;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error('Confirmation timed out after 45s — inspect signature on Solscan');
+}
+
+function isUserWalletRejection(err) {
+  const msg = String(err?.message || '');
+  return err?.code === 4001 || /user rejected|rejected the request|cancelled|canceled|declined/i.test(msg);
+}
 
 const PILLAR_COLORS = {
   btc: '#F7931A',
@@ -133,7 +226,7 @@ function encodeBase58(bytes) {
   const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   let x = BigInt('0x' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(''));
   let out = '';
-  while (x > 0n) {
+  for (let step = 0; step < 128 && x > 0n; step++) {
     out = ALPHABET[Number(x % 58n)] + out;
     x /= 58n;
   }
@@ -162,7 +255,7 @@ function sanitizeWalletIconUrl(u) {
   if (typeof u !== 'string') return '';
   const trimmed = u.trim();
   if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) return trimmed;
-  if (/^data:image\/(png|svg\+xml|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+  if (/^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
   return '';
 }
 
@@ -267,17 +360,21 @@ function simulateAllocationAtAmount(v, testAmountUsd) {
   const baseWeights = {};
   for (const s of baseSegs) baseWeights[s.id] = s.bps;
 
+  const minPoolUsd = v.gatesConfig?.MIN_POOL_LIQUIDITY_USD ?? 250_000;
+  const maxImpactBps = v.gatesConfig?.MAX_POOL_IMPACT_BPS ?? 200;
   const capCentsByPillar = {};
   for (const s of baseSegs) {
     const eligible = v.candidateAudit
-      .filter((c) => c.pillarId === s.id && c.gates.spread && c.gates.security && (c.topPoolLiquidityUsd || 0) >= 250_000)
+      .filter((c) => c.pillarId === s.id && (c.eligibleForCap ?? (c.gates.spread && c.gates.security && (c.topPoolLiquidityUsd || 0) >= minPoolUsd)))
       .sort(
         (a, b) =>
           b.topPoolLiquidityUsd - a.topPoolLiquidityUsd ||
           Math.abs(a.spreadBps ?? 9999) - Math.abs(b.spreadBps ?? 9999)
       );
     capCentsByPillar[s.id] =
-      eligible.length > 0 ? Math.floor((eligible[0].topPoolLiquidityUsd * 200) / 100) : 0;
+      eligible.length > 0
+        ? (eligible[0].maxSafeAllocCents ?? Math.floor((eligible[0].topPoolLiquidityUsd * maxImpactBps) / 100))
+        : 0;
   }
 
   const totalCents = Math.round(testAmountUsd * 100);
@@ -355,8 +452,9 @@ function renderSteppedCapacityChart(v) {
   if (!host) return;
 
   const binCount = 54;
+  const scaleMaxUsd = v.amountUsd > 300_000 ? Math.min(10_000_000, Math.ceil(v.amountUsd / 100_000) * 100_000) : 300_000;
   const minLog = Math.log10(100);
-  const maxLog = Math.log10(300_000);
+  const maxLog = Math.log10(scaleMaxUsd);
   const bins = Array.from({ length: binCount }, (_, i) => {
     const ratio = i / (binCount - 1);
     const amt = Math.round(10 ** (minLog + ratio * (maxLog - minLog)));
@@ -375,7 +473,6 @@ function renderSteppedCapacityChart(v) {
   const binW = chartW / binCount;
   const isRealCap = state.chartMode === 'real';
   const maxHardCapUsd = bins[0]?.maxCapUsd ?? 0;
-  const scaleMaxUsd = 300_000;
 
   const stackOrder = [
     { key: 'equities', label: 'Equities (NVDAx/SPYx)', color: '#14F195', opacity: 1 },
@@ -386,7 +483,7 @@ function renderSteppedCapacityChart(v) {
   ];
 
   // Current selected amount marker index
-  const clampedAmt = Math.max(100, Math.min(300_000, v.amountUsd));
+  const clampedAmt = Math.max(100, Math.min(scaleMaxUsd, v.amountUsd));
   const markerRatio = (Math.log10(clampedAmt) - minLog) / (maxLog - minLog);
   const markerX = padL + markerRatio * chartW;
 
@@ -429,8 +526,10 @@ function renderSteppedCapacityChart(v) {
       })()
     : '';
 
-  const fmtTick = (t) => (t >= 1000 ? `$${t / 1000}K` : `$${t}`);
-  const ticks = [100, 500, 1000, 5000, 25000, 100000, 300000];
+  const fmtTick = (t) => (t >= 1_000_000 ? `$${(t / 1_000_000).toFixed(1).replace(/\.0$/, '')}M` : t >= 1000 ? `$${t / 1000}K` : `$${t}`);
+  const ticks = scaleMaxUsd > 300_000
+    ? [100, 1000, 10000, 100000, 300000, 1000000, scaleMaxUsd].filter((t, i, arr) => t <= scaleMaxUsd && arr.indexOf(t) === i)
+    : [100, 500, 1000, 5000, 25000, 100000, 300000];
   const ticksSvg = ticks
     .map((t) => {
       const r = (Math.log10(t) - minLog) / (maxLog - minLog);
@@ -514,10 +613,10 @@ function renderPoolDepthChart(v) {
 
   const rowH = 28;
   const padTop = 10;
-  const width = 580;
+  const width = 620;
   const labelW = 68;
   const barX = labelW + 8;
-  const barMaxW = 360;
+  const barMaxW = 350;
   const height = padTop + sorted.length * rowH + 18;
 
   const minFloorX = barX + (250_000 / maxPool) * barMaxW;
@@ -527,7 +626,12 @@ function renderPoolDepthChart(v) {
       const y = padTop + idx * rowH;
       const w = Math.max(c.topPoolLiquidityUsd > 0 ? 3 : 0, (c.topPoolLiquidityUsd / maxPool) * barMaxW);
       const barColor = c.gates.liquidity ? c.pillarColor : '#565d6a';
-      const impactTxt = c.impactBps != null && c.impactBps < 99999 ? `${(c.impactBps / 100).toFixed(2)}% imp` : 'DRY';
+      const impactTxt =
+        c.impactBps == null || c.impactBps >= 99999
+          ? 'DRY'
+          : c.impactBps > 99_900
+            ? '>999% imp'
+            : `${(c.impactBps / 100).toFixed(2)}% imp`;
       return `
       <g>
         <title>${escHtml(c.symbol)} (${escHtml(c.topPoolName || 'No pool')}): ${fmtCompactUsd(c.topPoolLiquidityUsd)}</title>
@@ -946,7 +1050,11 @@ async function connectSelectedWallet(entry) {
     updateWalletUi();
     showToast(`Connected ${state.wallet.name} (${state.wallet.pubkey.slice(0, 4)}...${state.wallet.pubkey.slice(-4)})`);
   } catch (err) {
-    showError(`Wallet connection failed: ${err.message}`);
+    if (isUserWalletRejection(err)) {
+      showToast('Wallet connection cancelled');
+    } else {
+      showError(`Wallet connection failed: ${err.message}`);
+    }
   }
 }
 
@@ -977,11 +1085,14 @@ async function requestDevnetAirdrop() {
   btn.disabled = true;
   btn.textContent = 'Airdropping...';
   try {
+    const devnetRpcs = getRpcList('devnet');
     const web3 = await import('https://esm.sh/@solana/web3.js@1.95.8');
-    const connection = new web3.Connection(DEVNET_RPC, 'confirmed');
+    const connection = new web3.Connection(devnetRpcs[0], 'confirmed');
     const pubkey = new web3.PublicKey(state.wallet.pubkey);
+    const { lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
     const sig = await connection.requestAirdrop(pubkey, 0.05 * web3.LAMPORTS_PER_SOL);
-    await connection.confirmTransaction(sig, 'confirmed');
+    btn.textContent = 'Confirming...';
+    await confirmSignatureWithTimeout(devnetRpcs, sig, lastValidBlockHeight, 35_000);
     showToast('Received 0.05 Devnet SOL!');
   } catch (err) {
     showError(`Public Devnet faucet rate-limited (${err.message}). Get free Devnet SOL at https://faucet.solana.com`);
@@ -1004,8 +1115,9 @@ async function signDevnetMemoProof() {
   btn.textContent = 'Building Devnet Tx...';
 
   try {
+    const devnetRpcs = getRpcList('devnet');
     const web3 = await import('https://esm.sh/@solana/web3.js@1.95.8');
-    const connection = new web3.Connection(DEVNET_RPC, 'confirmed');
+    const connection = new web3.Connection(devnetRpcs[0], 'confirmed');
     const payer = new web3.PublicKey(state.wallet.pubkey);
 
     const bal = await connection.getBalance(payer);
@@ -1041,8 +1153,7 @@ async function signDevnetMemoProof() {
           account: acct
         });
         btn.textContent = 'Broadcasting to Devnet...';
-        signature = await connection.sendRawTransaction(signedOut.signedTransaction);
-        await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, 'confirmed');
+        signature = await broadcastSignedBytes(devnetRpcs, signedOut.signedTransaction);
       } else if (signSendFeat && typeof signSendFeat.signAndSendTransaction === 'function') {
         const [sentOut] = await signSendFeat.signAndSendTransaction({
           transaction: serialized,
@@ -1061,13 +1172,15 @@ async function signDevnetMemoProof() {
       if (typeof provider.signTransaction === 'function') {
         const signed = await provider.signTransaction(tx);
         btn.textContent = 'Broadcasting to Devnet...';
-        signature = await connection.sendRawTransaction(signed.serialize());
-        await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, 'confirmed');
+        signature = await broadcastSignedBytes(devnetRpcs, signed.serialize());
       } else {
         const resp = await provider.signAndSendTransaction(tx);
         signature = typeof resp === 'string' ? resp : resp.signature;
       }
     }
+
+    btn.textContent = 'Confirming on Devnet...';
+    await confirmSignatureWithTimeout(devnetRpcs, signature, lastValidBlockHeight, 45_000);
 
     const box = document.getElementById('txResultBox');
     box.innerHTML = `
@@ -1080,9 +1193,13 @@ async function signDevnetMemoProof() {
       </div>
     `;
     box.hidden = false;
-    showToast('Proof sealed on Solana Devnet!');
+    showToast('Proof sealed & confirmed on Solana Devnet!');
   } catch (err) {
-    showError(`Solana Devnet Memo: ${err.message}`);
+    if (isUserWalletRejection(err)) {
+      showToast('Devnet Memo signature cancelled');
+    } else {
+      showError(`Solana Devnet Memo: ${err.message}`);
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = 'Sign Proof on Solana Devnet';
@@ -1221,6 +1338,7 @@ async function signMainnetJupiterSwap(outputMint, symbol, amountUsd, btnEl) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
+    const mainnetRpcs = getRpcList('mainnet');
     const rawBytes = Uint8Array.from(atob(data.swapTransactionBase64), (c) => c.charCodeAt(0));
     btnEl.textContent = 'Awaiting Wallet...';
     let signature;
@@ -1244,9 +1362,7 @@ async function signMainnetJupiterSwap(outputMint, symbol, amountUsd, btnEl) {
           account: acct
         });
         btnEl.textContent = 'Broadcasting...';
-        const web3 = await import('https://esm.sh/@solana/web3.js@1.95.8');
-        const conn = new web3.Connection(MAINNET_RPC, 'confirmed');
-        signature = await conn.sendRawTransaction(signedOut.signedTransaction);
+        signature = await broadcastSignedBytes(mainnetRpcs, signedOut.signedTransaction);
       } else {
         throw new Error(`${sw.name} does not support Mainnet transaction signing`);
       }
@@ -1260,17 +1376,22 @@ async function signMainnetJupiterSwap(outputMint, symbol, amountUsd, btnEl) {
       } else if (typeof provider.signTransaction === 'function') {
         const signed = await provider.signTransaction(vtx);
         btnEl.textContent = 'Broadcasting...';
-        const conn = new web3.Connection(MAINNET_RPC, 'confirmed');
-        signature = await conn.sendRawTransaction(signed.serialize());
+        signature = await broadcastSignedBytes(mainnetRpcs, signed.serialize());
       } else {
         throw new Error('Connected wallet does not support VersionedTransaction signing');
       }
     }
 
-    showToast(`Mainnet ${symbol} swap broadcast!`);
+    btnEl.textContent = 'Confirming...';
+    await confirmSignatureWithTimeout(mainnetRpcs, signature, data.lastValidBlockHeight ?? null, 45_000);
+    showToast(`Mainnet ${symbol} swap confirmed!`);
     window.open(`https://solscan.io/tx/${encodeURIComponent(signature)}`, '_blank', 'noopener,noreferrer');
   } catch (err) {
-    showError(`Jupiter Mainnet Swap (${symbol}): ${err.message}`);
+    if (isUserWalletRejection(err)) {
+      showToast(`Mainnet ${symbol} swap cancelled`);
+    } else {
+      showError(`Jupiter Mainnet Swap (${symbol}): ${err.message}`);
+    }
   } finally {
     btnEl.disabled = false;
     btnEl.textContent = origLabel;
@@ -1367,8 +1488,10 @@ document.getElementById('amountInput').addEventListener('input', (e) => {
   document.querySelectorAll('[data-amount]').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.amount) === val);
   });
-  state.amountUsd = val;
-  updateAgentCommands();
+  if (Number.isFinite(val) && val >= 10 && val <= 10_000_000) {
+    state.amountUsd = val;
+    updateAgentCommands();
+  }
 });
 
 document.getElementById('amountInput').addEventListener('keydown', (e) => {

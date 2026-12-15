@@ -119,7 +119,14 @@ async function readJsonBody(req) {
     err.statusCode = 413;
     throw err;
   }
-  if (req.body && typeof req.body === 'object') return req.body;
+  if (req.body && typeof req.body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > MAX_BODY_BYTES) {
+      const err = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    return req.body;
+  }
   if (typeof req.body === 'string') {
     if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
       const err = new Error('Payload too large');
@@ -228,7 +235,9 @@ async function handleRpcMessage(msg) {
         const amountUsd = Number(args.amountUsd);
         const rawSlippage = args.slippageBps !== undefined ? Number(args.slippageBps) : 50;
         if (!Number.isFinite(rawSlippage) || rawSlippage < 10 || rawSlippage > 300) {
-          throw new Error('slippageBps must be between 10 and 300');
+          const err = new Error('slippageBps must be between 10 and 300');
+          err.statusCode = 400;
+          throw err;
         }
         const slippageBps = Math.round(rawSlippage);
 
@@ -254,7 +263,9 @@ async function handleRpcMessage(msg) {
         const userPublicKey = String(args.userPublicKey || '').trim();
         const rawSlippage = args.slippageBps !== undefined ? Number(args.slippageBps) : 50;
         if (!Number.isFinite(rawSlippage) || rawSlippage < 10 || rawSlippage > 300) {
-          throw new Error('slippageBps must be between 10 and 300');
+          const err = new Error('slippageBps must be between 10 and 300');
+          err.statusCode = 400;
+          throw err;
         }
         const slippageBps = Math.round(rawSlippage);
 
@@ -281,12 +292,16 @@ async function handleRpcMessage(msg) {
         error: { code: -32601, message: `Unknown tool: ${toolName}` }
       };
     } catch (err) {
+      const safeMsg =
+        err?.statusCode === 400 || err?.statusCode === 403
+          ? err.message
+          : 'Upstream market or routing service temporarily unavailable';
       return {
         jsonrpc: '2.0',
         id,
         result: {
           isError: true,
-          content: [{ type: 'text', text: `Error: ${err?.message || 'Tool execution failed'}` }]
+          content: [{ type: 'text', text: `Error: ${safeMsg}` }]
         }
       };
     }
@@ -326,6 +341,7 @@ export default async function handler(req, res) {
     }
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
     res.end(
       JSON.stringify(
         {
@@ -394,17 +410,20 @@ export default async function handler(req, res) {
 
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
     res.end(JSON.stringify(single));
   } catch (err) {
-    res.statusCode = err?.statusCode === 413 ? 413 : 400;
+    const isTooLarge = err?.statusCode === 413;
+    const isJsonErr = err instanceof SyntaxError;
+    res.statusCode = isTooLarge ? 413 : isJsonErr ? 400 : 500;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(
       JSON.stringify({
         jsonrpc: '2.0',
         id: null,
         error: {
-          code: err?.statusCode === 413 ? -32000 : -32700,
-          message: err?.statusCode === 413 ? 'Payload too large' : 'Invalid JSON payload'
+          code: isTooLarge ? -32000 : isJsonErr ? -32700 : -32603,
+          message: isTooLarge ? 'Payload too large' : isJsonErr ? 'Invalid JSON payload' : 'Internal server error'
         }
       })
     );
